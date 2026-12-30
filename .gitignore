@@ -10,6 +10,7 @@ env/
 /OpenAi Endpoint Server.bat.lnk
 
 /data/*
+/tests/
 !/data/Shortcuts.md
 
 /global_tools scratchpad.json

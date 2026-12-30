@@ -23,6 +23,8 @@ from functions.web_search_tools import web_search_tool_map,web_search_instructio
 from functions.desktop_functions import desktop_tool_map,desktop_tools_instructions
 from functions.file_management_functions import file_management_tool_map,file_management_instructions
 from functions.coding_functions import coding_tool_map,coding_instructions
+from functions import coding_functions,file_management_functions
+from functions.automation_hooks import run_lifecycle_hooks
 
 tool_set_map={
     "web_search_tools": {"tool_map":web_search_tool_map,"instructions":web_search_instructions},
@@ -118,11 +120,60 @@ def get_tools(tool_set:str):
     tools.tool_map=t_map
     tools.tools=t
     history.instructions=tool_set_map[tool_set].get("instructions",None)
+    utils.update_session_tool_set(history.session_id, tool_set)
     return {
         "role": "tool",
         "name": "get_tools",
         "content": [{'type': 'input_text', 'text': f'Switched tools to {tool_set}'}]
     }
+
+def activate_session(session_id: str):
+    global msg
+    session = utils.get_session(session_id)
+    if session is None:
+        raise ValueError(f"Unknown session ID: {session_id}")
+    utils.set_active_session(session_id)
+    history.session_id = session_id
+    history.history = utils.load_history(session_id)
+    history.tokens = 0
+    history.user_turn = True
+    history.run_tool_turns = 0
+    msg = ""
+    coding_functions.BASE_DIR = None
+    file_management_functions.BASE_DIR = None
+    session_tool_set = session.get("tool_set")
+    if session_tool_set in tool_set_map:
+        get_tools(session_tool_set)
+    else:
+        tools.tool_set = session_tool_set
+        tools.tools = utils.global_tools
+        tools.tool_map = global_tool_map
+        history.instructions = None
+    history.update_sys_prompt()
+    utils.save_history(history.history, session_id)
+
+def check_model_endpoint():
+    try:
+        models = config.client.models.list(timeout=10)
+    except Exception as error:
+        utils.log(
+            f"Model endpoint check failed: {type(error).__name__}: {error}",
+            level="WARN",
+        )
+        return f"Model endpoint check failed ({type(error).__name__}): {error}"
+    model_ids = [model.id for model in models.data]
+    if config.model in model_ids:
+        return (
+            f"Endpoint reachable; provider '{config.active_provider}' and configured "
+            f"model '{config.model}' are available."
+        )
+    if model_ids:
+        return (
+            f"Endpoint reachable via provider '{config.active_provider}', but configured "
+            f"model '{config.model}' was not listed. "
+            f"Available models: {', '.join(model_ids)}"
+        )
+    return "Endpoint reachable, but the server returned no model IDs."
 
 def clear_context(message:str):
     history.history=[history.history[0]]
@@ -163,6 +214,9 @@ global_tool_map = {
     "clear_context":clear_context
 }
 tools.tool_map=global_tool_map
+_active_session = utils.get_session(history.session_id)
+if _active_session and _active_session.get("tool_set") in tool_set_map:
+    get_tools(_active_session["tool_set"])
 
 
 # MAIN FUNCTIONS
@@ -178,6 +232,7 @@ def generate():
     output = ""
     response_items = {}
     pending_calls = {}
+    reasoning = ""
     history.update_sys_prompt()
     history.history = utils.normalize_history(history.history)
     history.optimize_history()
@@ -189,7 +244,7 @@ def generate():
                 "content": f"Critical Warning! Token Limit is near {history.tokens}/{config.ctx_token}({history.tokens/config.ctx_token*100}%). `clear_context` as soon as possible\n{utils.CLEAR_CONTEXT_PROMPT}"
             }
         )
-    utils.save_history(history.history)
+    utils.save_history(history.history, history.session_id)
     response = config.client.responses.create(
         input=history.history,
         model=config.model,
@@ -200,11 +255,13 @@ def generate():
         event_type = getattr(event, "type", "")
         is_thinking = False
         tool_call = False
+        preview_id = None
 
         if event_type == "response.output_text.delta":
             output += event.delta
         elif event_type in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
             is_thinking = True
+            reasoning = (reasoning + event.delta)[-600:]
         elif event_type == "response.output_item.added":
             item = event.item
             if getattr(item, "type", None) == "function_call":
@@ -214,12 +271,14 @@ def generate():
                     "arguments_str": getattr(item, "arguments", "") or "",
                 }
                 tool_call = True
+                preview_id = item.id
         elif event_type == "response.function_call_arguments.delta":
             pending_calls.setdefault(event.item_id, {
                 "id": "",
                 "name": "",
                 "arguments_str": "",
             })["arguments_str"] += event.delta
+            preview_id = event.item_id
             tool_call = True
         elif event_type == "response.output_item.done":
             item = event.item
@@ -248,6 +307,11 @@ def generate():
             "thinking": is_thinking,
             "tool_call": tool_call,
             "tools": None,
+            "reasoning": reasoning if is_thinking else "",
+            "tool_preview": (
+                (preview_id, pending_calls[preview_id]["name"], pending_calls[preview_id]["arguments_str"][:200])
+                if preview_id else None
+            ),
         }
 
     if output and not any(item.get("role") == "assistant" for item in response_items.values()):
@@ -282,22 +346,51 @@ def generate():
             })
 
     if tool_dict:
-        tool_dict = load_args(tool_dict)
-        history.user_turn=False
-        yield {
-            "content": output,
-            "thinking": None,
-            "tool_call": True,
-            "tools": tool_dict,
-        }
-        if tool_dict.get("error"):
-            for call_id, call in tool_dict["calls"].items():
-                if isinstance(call, dict) and call.get("id"):
-                    history.history.append({
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": [{"type": "input_text", "text": tool_dict["error"]}],
-                    })
+        if history.run_tool_turns >= config.max_agent_turns:
+            limit_message = (
+                f"Stopped after {config.max_agent_turns} tool-call rounds. "
+                "Send another message if you want to continue."
+            )
+            for call_id in tool_dict:
+                history.history.append({
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": [{"type": "input_text", "text": limit_message}],
+                })
+            history.history.append({"role": "assistant", "content": limit_message})
+            history.user_turn = True
+            yield {
+                "content": limit_message,
+                "thinking": None,
+                "tool_call": False,
+                "tools": None,
+            }
+        else:
+            history.run_tool_turns += 1
+            tool_dict = load_args(tool_dict)
+            if tool_dict.get("error"):
+                history.user_turn = False
+                yield {
+                    "content": output,
+                    "thinking": None,
+                    "tool_call": True,
+                    "tools": tool_dict,
+                }
+                for call_id, call in tool_dict["calls"].items():
+                    if isinstance(call, dict) and call.get("id"):
+                        history.history.append({
+                            "type": "function_call_output",
+                            "call_id": call_id,
+                            "output": [{"type": "input_text", "text": tool_dict["error"]}],
+                        })
+            else:
+                history.user_turn = False
+                yield {
+                    "content": output,
+                    "thinking": None,
+                    "tool_call": True,
+                    "tools": tool_dict,
+                }
     else:
         history.user_turn=True
         yield {
@@ -326,26 +419,29 @@ def load_args(tool_dict:dict):
 
 def run_command(command: str):
     global msg
-    if command[0]!="/":
+    command = command.strip()
+    command_head, _, command_arg = command.partition(" ")
+    command_name = command_head.lower()
+    if not command_name.startswith("/"):
         return False
-    if command == '/exit' or command == '/bye':
+    if command_name == '/exit' or command_name == '/bye':
         exit()
-    elif command[:6] == "/image":
-        path = command[7:].strip()
-        if path.startswith('"'):
+    elif command_name == "/image":
+        path = command_arg.strip()
+        if path.startswith('"') and path.endswith('"'):
             path = path[1:-1]
         if not os.path.isfile(path):
-            feedback= "Invalid Path"
+            return "Invalid Path"
         base64url=utils.get_base64_url(path)
         if not msg:
             msg = [{"type":"image_url","image_url":{"url":base64url}}]
         else:
             msg.append({"type":"image_url","image_url":{"url":base64url}})
         feedback= f"Image Attached: {path}"
-    elif command == '/remove_imgs':
+    elif command_name == '/remove_imgs':
         msg = ""
         feedback= "Removed Attached Images"
-    elif command == '/clear_imgs':
+    elif command_name == '/clear_imgs':
         h=history.history
         for i in range(len(h)):
             if h[i].get("role") == "user" and type(h[i].get("content"))==list:
@@ -357,9 +453,9 @@ def run_command(command: str):
                 for j in range(len(h[i]["output"])):
                     if h[i]["output"][j].get("type") == "input_image":
                         h[i]["output"][j]={"type": "input_text", "text": "User removed the attached image from history."}
-        utils.save_history(history.history)
+        utils.save_history(history.history, history.session_id)
         feedback= "All Images Cleared from History!"
-    elif command == '/clear':
+    elif command_name == '/clear':
         history.optimize_history()
         if len(history.history)<4:
             feedback = "Not Enough chat messages to clear!"
@@ -384,34 +480,71 @@ def run_command(command: str):
             record_response_usage(response)
             output = response.output_text
             history.history = [{"role":"system","content":utils.SYSTEM_PROMPT},{"role":"user","content":"Truncate this conversation."},{"role":"assistant","content":output}]
-            utils.save_history(history.history)
+            utils.save_history(history.history, history.session_id)
             feedback= history.return_tokens()
-    elif command == '/update':
+    elif command_name == '/update':
         config.update_config()
         feedback= "Updated Config!"
-    elif command == '/tokens':
+    elif command_name == '/tokens':
         feedback= history.return_tokens()
-    elif command == '/memory':
+    elif command_name == '/memory':
         feedback= f"**Model Memory:**\n{utils.read_memory()}"
-    elif command == '/general_tools':
+    elif command_name == '/general_tools':
         if tools.tool_set == "general_tools":
             feedback= "General tools are already active!"
         get_tools("general_tools.json")
         feedback= "Switched back General tools"
-    elif command == '/tools':
+    elif command_name == '/tools':
         feedback= f"Current Tool Set: {tools.tool_set}"
-    elif command[:14] == '/save_workflow':
-        name = command[15:]
+    elif command_name == '/health':
+        feedback = check_model_endpoint()
+    elif command_name == '/providers':
+        providers = ["default"] + sorted(config.provider_profiles)
+        feedback = (
+            f"Active provider: {config.active_provider}\n"
+            f"Available providers: {', '.join(providers)}"
+        )
+    elif command_name == '/provider':
+        provider_name = command_arg.strip()
+        if not provider_name:
+            feedback = "Usage: /provider <name|default>"
+        else:
+            use_default = provider_name.lower() == "default"
+            config.update_config(
+                provider_name=None if use_default else provider_name,
+                use_default=use_default,
+            )
+            feedback = f"Switched to provider '{config.active_provider}' ({config.model})."
+    elif command_name == '/save_workflow':
+        name = command_arg.strip()
         workflow = save_workflow(name=name)
         feedback= f"Saved workflow -> {workflow}"
-    elif command == '/help':
+    elif command_name == '/sessions':
+        sessions = utils.list_sessions()
+        feedback = "\n".join(
+            f"{'* ' if item['id'] == history.session_id else '  '}{item['id']} — {item['name']}"
+            for item in sessions
+        )
+    elif command_name == '/new_session':
+        session_id = utils.create_session(command_arg.strip() or "New chat", tools.tool_set)
+        activate_session(session_id)
+        feedback = f"Created session {session_id} ({utils.get_session(session_id)['name']}). Use /sessions to list sessions."
+    elif command_name == '/resume':
+        session_id = command_arg.strip()
+        if not session_id:
+            feedback = "Usage: /resume <session-id>"
+        else:
+            activate_session(session_id)
+            feedback = f"Resumed session {session_id}."
+    elif command_name == '/help':
         feedback= help_text
-    elif command == '/del':
+    elif command_name == '/del':
         history.history = [{"role":"system","content":utils.SYSTEM_PROMPT}]
+        history.run_tool_turns = 0
         history.update_sys_prompt()
-        utils.save_history(history.history)
+        utils.save_history(history.history, history.session_id)
         feedback= "History Context Erased"
-    elif command[0] == '/':
+    elif command_name.startswith('/'):
         feedback= f"Unknown Command: {command}"
     else:
         feedback= None
@@ -423,7 +556,7 @@ def run_command(command: str):
     else:
         return False
 
-def execute_tools(tool_dict:dict):
+def execute_tools(tool_dict:dict, permission_callback=None):
     tool_calls=[]
     tool_responses = []
     if not tool_dict:
@@ -443,28 +576,65 @@ def execute_tools(tool_dict:dict):
             for item in history.history
         ):
             history.history.append(call_item)
+        if utils.tool_requires_approval(name):
+            if permission_callback is None or not permission_callback(name, args):
+                content = [{"type": "input_text", "text": "User denied this tool action; it was not executed."}]
+                utils.log(f"User denied tool action: {name}", level="INFO")
+                history.history.append({
+                    "type": "function_call_output",
+                    "call_id": tool_dict[id]["id"],
+                    "output": content,
+                })
+                utils.save_history(history.history, history.session_id)
+                tool_responses.append(f"[Denied:] {name}")
+                continue
+        tool_status = "failed"
         try:
+            run_lifecycle_hooks("before_tool", {
+                "session_id": history.session_id,
+                "tool_name": name,
+                "arguments": args,
+            })
             tool_response = tools.tool_map[name](**args) #Tool Execution is here............
+            tool_status = "completed"
         except Exception as e:
+            utils.log(f"Tool {name} failed: {type(e).__name__}: {e}", level="ERROR")
             tool_response = {
                 "role":"tool",
                 "name":name,
-                "content":[{"type":"input_text","text":f"An error occured while executing tool call: {e}"}]
+                "content":[{"type":"input_text","text":f"Tool execution failed ({type(e).__name__}): {e}"}]
             }
         content = tool_response["content"]
+        try:
+            run_lifecycle_hooks("after_tool", {
+                "session_id": history.session_id,
+                "tool_name": name,
+                "arguments": args,
+                "status": tool_status,
+            })
+        except Exception as e:
+            utils.log(f"After-tool hook failed for {name}: {type(e).__name__}: {e}", level="ERROR")
+            hook_error = {
+                "type": "input_text",
+                "text": f"After-tool hook failed ({type(e).__name__}): {e}",
+            }
+            content = content + [hook_error] if isinstance(content, list) else [
+                {"type": "input_text", "text": str(content)},
+                hook_error,
+            ]
         history.history.append({
             "type": "function_call_output",
             "call_id": tool_dict[id]["id"],
             "output": content,
         })
-        utils.save_history(history.history)
+        utils.save_history(history.history, history.session_id)
 
         #printing tool response...lwk, nothing important
         if type(content) == list:
             output = ''
             for i in content:
                 if isinstance(i, dict) and i.get("text"):
-                    output += i.get("text") + '\n'
+                    output += f"{i.get('text')}\n"
             output = output.strip()
         else:
             output = str(content or "").strip()
@@ -481,6 +651,13 @@ def execute_tools(tool_dict:dict):
     for i in tool_responses:
         utils.log(line=i,level="INFO")
     return tool_calls
+
+def confirm_tool_action(name: str, args: dict):
+    preview = json.dumps(args, ensure_ascii=False)
+    if len(preview) > 1200:
+        preview = preview[:1197] + "..."
+    console.print(f"[Permission required] {name}: {preview}", style=warn_color)
+    return input("Allow this action? [y/N] ").strip().lower() in ("y", "yes")
 
 def save_workflow(name:str):
     msg = utils.normalize_history(history.history)
@@ -691,7 +868,13 @@ help_text = ("""
 * **`/memory`** — View active model memory.
 * **`/general_tools`** — Reset back to general tools set.
 * **`/tools`** — Print currently active tool set.
+* **`/health`** — Check endpoint connectivity and configured model availability.
+* **`/providers`** — List configured provider profiles.
+* **`/provider <name|default>`** — Switch provider/model configuration.
 * **`/del`** — Delete the current context, without saving to memory.
+* **`/sessions`** — List saved conversation sessions.
+* **`/new_session <name>`** — Start a separate named conversation.
+* **`/resume <session-id>`** — Resume a saved conversation.
 * **`/save_workflow <task>`** — Save a completed task a workflow.
 * **`/exit`** or **`/bye`** — Exit the application.
 """)
@@ -699,6 +882,7 @@ help_text = ("""
 
 #The CUI
 if __name__=="__main__":
+    active_run_payload = None
     while True:
         try:
             #console.print()
@@ -708,11 +892,16 @@ if __name__=="__main__":
                 if not prompt.strip():
                     console.print("Empty Message detected!",style=warn_color)
                     continue
-                command = prompt.strip().lower()
+                active_run_payload = {"session_id": history.session_id, "prompt": prompt}
+                run_lifecycle_hooks("before_run", active_run_payload)
+                command = prompt.strip()
                 command_output = run_command(command)
                 if command_output:
                     console.print(command_output,style=warn_color)
-                    utils.save_history(history.history)
+                    utils.save_history(history.history, history.session_id)
+                    payload = active_run_payload
+                    active_run_payload = None
+                    run_lifecycle_hooks("after_run", payload)
                     continue
                 #prompt = prompt + f"\nTimestamp: {utils.get_datetime()}"
                 if not msg:
@@ -720,10 +909,11 @@ if __name__=="__main__":
                 else:
                     msg.append({"type":"text","text":prompt})
                 history.history.append({"role":"user","content":msg})
+                history.run_tool_turns = 0
                 msg=""
                 console.print()
 
-                utils.save_history(history.history)
+                utils.save_history(history.history, history.session_id)
 
                 console.print("[Infinity:]",style=assistant_color)
 
@@ -751,19 +941,38 @@ if __name__=="__main__":
                     console.print(tool_dict["error"],style=error_color)
                 else:
                     history.user_turn = False
-                    tool_response = execute_tools(tool_dict)
+                    tool_response = execute_tools(tool_dict, permission_callback=confirm_tool_action)
                     for i in tool_response:
                         console.print(i,style=tool_color)
             else:
                 history.user_turn = True
 
-            utils.save_history(history.history)
+            utils.save_history(history.history, history.session_id)
+            if history.user_turn and active_run_payload:
+                payload = active_run_payload
+                active_run_payload = None
+                run_lifecycle_hooks("after_run", payload)
         except KeyboardInterrupt:
             history.user_turn = True
-            utils.save_history(history.history)
+            utils.save_history(history.history, history.session_id)
+            if active_run_payload:
+                payload = active_run_payload
+                active_run_payload = None
+                run_lifecycle_hooks("after_run", payload)
             continue
-        #except Exception as e:
-            #utils.log(e,level="FATAL")
-            #history.user_turn = True
-            #console.print(f"An Error occured: \n{e}",style=error_color,markup=False)
-            #continue
+        except Exception as e:
+            utils.log(e,level="FATAL")
+            history.user_turn = True
+            console.print(f"An Error occured: \n{e}",style=error_color,markup=False)
+            if active_run_payload:
+                payload = active_run_payload
+                active_run_payload = None
+                try:
+                    run_lifecycle_hooks("after_run", payload)
+                except Exception as hook_error:
+                    console.print(
+                        f"After-run hook failed: {hook_error}",
+                        style=error_color,
+                        markup=False,
+                    )
+            continue

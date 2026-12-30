@@ -1,6 +1,7 @@
 from classes import config
 import utils
 
+import json
 import re
 import sys
 
@@ -120,7 +121,7 @@ def web_search(query:str,n_result:int=5):
                 "snippet": result.get("body"),
             }
         )
-    return {"role":"tool","name":"web_search","content":[{'type': 'input_text', 'text': filtered_results}]}
+    return {"role":"tool","name":"web_search","content":[{'type': 'input_text', 'text': json.dumps(filtered_results, ensure_ascii=False)}]}
 
 def fetch_url_content(url: str,max_characters:int=config.max_chrs):
     retry = config.n_retry

@@ -218,6 +218,24 @@
       case "tools_start":
         cur = cur || newRound();
         cur._lines = ev.calls.map((c) => addTool(cur, c.name, c.args, false)); scrollDown(); break;
+      case "permission_required": {
+        const serializedArgs = JSON.stringify(ev.arguments, null, 2);
+        const args = serializedArgs.length > 2400
+          ? serializedArgs.slice(0, 2397) + "..."
+          : serializedArgs;
+        const approved = window.confirm(`Allow ${ev.name}?\n\n${args}`);
+        fetch("/api/permission", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ request_id: ev.request_id, approved })
+        }).then((response) => {
+          if (!response.ok) throw new Error(`Permission response failed (${response.status})`);
+        }).catch((err) => {
+          addError(String(err.message || err));
+          stop();
+        });
+        break;
+      }
       case "tools_done": (cur && cur._lines || []).forEach(markDone); break;
       case "error": clearStatus(); addError(ev.message); break;
       case "redraw": cur = null; renderItems(ev.items); break;
@@ -474,7 +492,7 @@
   document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => { if (!busy) { send(b.dataset.cmd); if (mobile()) openSidebar(false); } }));
   $("#newChat").addEventListener("click", () => {
     if (busy) return;
-    if (confirm("Start a new chat? This erases the current conversation context.")) send("/del", { silentCommand: true });
+    if (confirm("Start a separate chat? Your current conversation will remain saved.")) send("/new_session New chat", { silentCommand: true });
     if (mobile()) openSidebar(false);
   });
 

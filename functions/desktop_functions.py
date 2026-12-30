@@ -46,7 +46,7 @@ After the user acknowledges the plan:
 #================HELPER FUNCTIONS================
 def get_screenshot(mon:int=mon):
     with mss.MSS() as screen:
-        screen.shot(output="monitor-2.png", mon=mon)
+        screen.shot(output="monitor-2.png", mon=utils.mss_monitor_index_for_windows_number(mon))
     with open('monitor-2.png','rb') as img:
         base64img=base64.b64encode(img.read()).decode('utf-8')
     return f"data:image/png;base64,{base64img}"
@@ -206,6 +206,8 @@ def type_text(text:str,reason:str,textbox_coordinates:list=None,press_enter:bool
     }
 
 def press_keyboard_buttons(shortcut:list,app_name:str,reason:str,wait:int=2):
+    if not isinstance(shortcut, list) or not all(isinstance(key, str) for key in shortcut):
+        return {'role':'tool','name':'press_keyboard_buttons','content':[{'type': 'input_text', 'text': 'Invalid shortcut: shortcut must be a list of strings.'}]}
     if app_name.lower()=='none':
         app_name=None
     if app_name:

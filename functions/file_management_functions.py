@@ -358,7 +358,7 @@ def list_dir(path:str, max_results:int=100):
     try:
         max_results = _bounded_limit(max_results, "max_results", MAX_DIRECTORY_RESULTS)
     except ValueError as exc:
-        return {"role":"tool","name":"list_dir","content":[{'type': 'input_text', 'text': exc}]}
+        return {"role":"tool","name":"list_dir","content":[{'type': 'input_text', 'text': str(exc)}]}
     if not os.path.exists(path):
         return {"role":"tool","name":"list_dir","content":[{'type': 'input_text', 'text': f'Path does not exist: {path}'}]}
     items = sorted(os.listdir(path), key=str.casefold)
@@ -393,7 +393,7 @@ def search_dir(path:str, pattern:str=None, max_results:int=100, images_only:bool
     try:
         max_results = _bounded_limit(max_results, "max_results", MAX_DIRECTORY_RESULTS)
     except ValueError as exc:
-        return {"role":"tool","name":"search_dir","content":[{'type': 'input_text', 'text': exc}]}
+        return {"role":"tool","name":"search_dir","content":[{'type': 'input_text', 'text': str(exc)}]}
     if result_order not in {"first", "last"}:
         return {"role":"tool","name":"search_dir","content":[{'type': 'input_text', 'text': "result_order must be 'first' or 'last'."}]}
     if not os.path.exists(path):

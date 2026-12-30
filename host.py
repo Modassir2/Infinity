@@ -28,7 +28,7 @@ sys.path.insert(0, BASE_DIR)
 from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context
 
 import main as backend
-from main import execute_tools, generate, history, run_command, utils
+from main import execute_tools, generate, history, run_command, run_lifecycle_hooks, utils
 
 PORT = 8067
 WEB_DIR = os.path.join(BASE_DIR, "host_web")
@@ -42,6 +42,8 @@ app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
 
 _password = None
 _lock = threading.Lock()
+_permission_lock = threading.Lock()
+_permission_requests = {}
 _state = {"busy": False, "stop": None}
 
 
@@ -127,6 +129,7 @@ def add_prompt_to_history(prompt):
     else:
         content = prompt
     history.history.append({"role": "user", "content": content})
+    history.run_tool_turns = 0
     backend.msg = ""
 
 
@@ -139,6 +142,20 @@ def norm_cmd(s):
 #  BACKEND LOOP (same flow as GUI.py's _process_prompt)
 # ======================================================================================
 def process_prompt(prompt, stop_event, emit):
+    payload = {"session_id": history.session_id, "prompt": prompt}
+    run_lifecycle_hooks("before_run", payload)
+    try:
+        _process_prompt_inner(prompt, stop_event, emit)
+    except Exception:
+        try:
+            run_lifecycle_hooks("after_run", payload)
+        except Exception as hook_error:
+            utils.log(f"After-run hook failed: {type(hook_error).__name__}: {hook_error}", level="ERROR")
+        raise
+    run_lifecycle_hooks("after_run", payload)
+
+
+def _process_prompt_inner(prompt, stop_event, emit):
     if prompt.startswith("/"):
         emit("phase", label="Running command")
         feedback = run_command(norm_cmd(prompt.strip()))
@@ -150,7 +167,7 @@ def process_prompt(prompt, stop_event, emit):
     else:
         add_prompt_to_history(prompt)
 
-    utils.save_history(history.history)
+    utils.save_history(history.history, history.session_id)
 
     errors = 0
     while True:
@@ -194,7 +211,7 @@ def process_prompt(prompt, stop_event, emit):
             if last and not stream_completed:
                 history.history.append({"role": "assistant", "content": last})
             history.user_turn = True
-            utils.save_history(history.history)
+            utils.save_history(history.history, history.session_id)
             return
 
         if not tool_dict:
@@ -208,10 +225,25 @@ def process_prompt(prompt, stop_event, emit):
         errors = 0
         calls = [{"name": v.get("name", "?"), "args": fmt_args(v.get("arguments_str", ""))} for v in tool_dict.values()]
         emit("tools_start", calls=calls)
-        execute_tools(tool_dict)
+        def request_permission(name, arguments):
+            request_id = uuid.uuid4().hex
+            request_state = {"event": threading.Event(), "approved": False}
+            with _permission_lock:
+                _permission_requests[request_id] = request_state
+            emit("permission_required", request_id=request_id, name=name, arguments=arguments)
+            try:
+                while not request_state["event"].wait(0.1):
+                    if stop_event.is_set():
+                        return False
+                return request_state["approved"]
+            finally:
+                with _permission_lock:
+                    _permission_requests.pop(request_id, None)
+
+        execute_tools(tool_dict, permission_callback=request_permission)
         emit("tools_done")
 
-    utils.save_history(history.history)
+    utils.save_history(history.history, history.session_id)
 
 
 # ======================================================================================
@@ -319,6 +351,25 @@ def api_stop():
     return jsonify(ok=True)
 
 
+@app.post("/api/permission")
+def api_permission():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("approved"), bool):
+        return jsonify(error="Expected a request ID and boolean approval decision."), 400
+    request_id = data.get("request_id")
+    if not isinstance(request_id, str):
+        return jsonify(error="A valid request ID is required."), 400
+    with _permission_lock:
+        pending = _permission_requests.get(request_id)
+        if pending is None:
+            return jsonify(error="Permission request is no longer pending."), 404
+        if pending["event"].is_set():
+            return jsonify(error="Permission request has already been answered."), 409
+        pending["approved"] = data["approved"]
+        pending["event"].set()
+    return jsonify(ok=True)
+
+
 @app.post("/api/chat")
 def api_chat():
     data = request.get_json(silent=True) or {}
@@ -346,12 +397,17 @@ def api_chat():
         except SystemExit:
             emit("error", message="The backend tried to exit.")
         except Exception as err:
+            utils.log(
+                f"Chat request failed ({type(err).__name__}): {err}",
+                level="ERROR",
+            )
             emit("error", message=str(err) or type(err).__name__)
         finally:
             try:
-                utils.save_history(history.history)
-            except Exception:
-                pass
+                utils.save_history(history.history, history.session_id)
+            except Exception as err:
+                app.logger.exception("Could not save conversation history")
+                emit("error", message=f"Could not save conversation history: {err}")
             with _lock:
                 _state["busy"] = False
                 _state["stop"] = None
@@ -384,14 +440,17 @@ def api_chat():
 #  ENTRY POINT
 # ======================================================================================
 if __name__ == "__main__":
-    #ap = argparse.ArgumentParser(description="Infinity AI web host")
-    #ap.add_argument("--host", default="0.0.0.0", help="bind address (use 0.0.0.0 to allow other devices)")
-    #ap.add_argument("--port", type=int, default=PORT)
-    #ap.add_argument("--password", default=None, help="optional HTTP basic-auth password")
-    #args = ap.parse_args()
-    #_password = args.password
-    _password = 'moda'
-    port=8067
-    print(f"\n  Infinity AI is running ->  http://localhost:{port}\n")
-    app.run(host='0.0.0.0',port=port,threaded=True)
-    #app.run(host=args.host, port=args.port, threaded=True, debug=False)
+    parser = argparse.ArgumentParser(description="Infinity AI web host")
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="bind address (remote addresses require --password)",
+    )
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--password", default=None, help="HTTP basic-auth password")
+    args = parser.parse_args()
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not args.password:
+        parser.error("--password is required when binding to a non-loopback address")
+    _password = args.password
+    print(f"\n  Infinity AI is running ->  http://{args.host}:{args.port}\n")
+    app.run(host=args.host, port=args.port, threaded=True, debug=False)

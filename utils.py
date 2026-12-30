@@ -1,10 +1,113 @@
 import json
 import os
+import shutil
+import sqlite3
+import tempfile
+import threading
+import uuid
 from datetime import datetime
 import base64
+from contextlib import contextmanager
 from typing import Literal
 
 import requests
+
+
+def windows_display_bounds(monitor_number: int):
+    if os.name != "nt":
+        return None
+    if monitor_number < 1:
+        raise ValueError("Monitor numbers start at 1.")
+
+    import win32api
+    import win32con
+
+    active_devices = []
+    index = 0
+    while True:
+        try:
+            device = win32api.EnumDisplayDevices(None, index, 0)
+        except win32api.error:
+            break
+        if device.StateFlags & win32con.DISPLAY_DEVICE_ATTACHED_TO_DESKTOP:
+            active_devices.append(device.DeviceName)
+        index += 1
+
+    if monitor_number > len(active_devices):
+        raise ValueError(
+            f"Windows display {monitor_number} is unavailable; "
+            f"found {len(active_devices)} active display(s)."
+        )
+
+    target_device = active_devices[monitor_number - 1]
+    for monitor in win32api.EnumDisplayMonitors():
+        info = win32api.GetMonitorInfo(monitor[0])
+        if info["Device"] == target_device:
+            return tuple(info["Monitor"])
+
+    raise RuntimeError(f"Could not find bounds for Windows display {monitor_number}.")
+
+
+def mss_monitor_index_for_windows_number(monitor_number: int):
+    bounds = windows_display_bounds(monitor_number)
+    if bounds is None:
+        return monitor_number
+
+    left, top, right, bottom = bounds
+    best_index, best_overlap = None, 0
+    import mss
+
+    with mss.MSS() as capture:
+        for index, monitor in enumerate(capture.monitors[1:], start=1):
+            overlap_width = max(
+                0,
+                min(right, monitor["left"] + monitor["width"])
+                - max(left, monitor["left"]),
+            )
+            overlap_height = max(
+                0,
+                min(bottom, monitor["top"] + monitor["height"])
+                - max(top, monitor["top"]),
+            )
+            overlap = overlap_width * overlap_height
+            if overlap > best_overlap:
+                best_index, best_overlap = index, overlap
+
+    if best_index is None or best_overlap == 0:
+        raise RuntimeError(f"Could not match Windows display {monitor_number} to an MSS monitor.")
+    return best_index
+
+
+HISTORY_PATH = r'.\data\history.json'
+HISTORY_BACKUP_PATH = HISTORY_PATH + '.bak'
+SESSION_DB_PATH = r'.\data\sessions.sqlite3'
+_HISTORY_LOCK = threading.Lock()
+_ACTIVE_SESSION_ID = "default"
+_READ_ONLY_TOOLS = frozenset({
+    "fetch_url_content",
+    "find_in_file",
+    "file_search",
+    "get_tools",
+    "get_weather",
+    "grep_search",
+    "list_cells",
+    "list_dir",
+    "read_cell",
+    "read_csv",
+    "read_docx",
+    "read_image",
+    "read_json",
+    "read_metadata",
+    "read_pdf",
+    "read_plain_text",
+    "read_file",
+    "search_dir",
+    "web_search",
+    "wiki_search",
+})
+
+def tool_requires_approval(name: str):
+    return name not in _READ_ONLY_TOOLS
 
 #==============SYSTEM PROMPT==============
 SYSTEM_PROMPT = """# Role and Core Objective
@@ -132,14 +235,63 @@ def load_config(path:str=r".\config.json"):
     with open(path,'r',encoding='utf-8') as file:
         return json.load(file)
 
+def resolve_provider_config(configuration: dict, provider_name: str = None, use_default: bool = False):
+    profiles = configuration.get("provider_profiles", {})
+    if not isinstance(profiles, dict):
+        raise ValueError("'provider_profiles' must be an object")
+    if use_default:
+        return dict(configuration), None
+    if provider_name is None:
+        provider_name = configuration.get("active_provider")
+    if provider_name is None:
+        return dict(configuration), None
+    if not isinstance(provider_name, str) or not provider_name.strip():
+        raise ValueError("Provider profile name must be a non-empty string")
+    profile = profiles.get(provider_name)
+    if not isinstance(profile, dict):
+        raise ValueError(f"Unknown provider profile: {provider_name}")
+    effective = dict(configuration)
+    effective.update(profile)
+    return effective, provider_name
+
 def save_config(config:dict,path:str=r".\config.json"):
     """Save configuration JSON and replace the file atomically when possible."""
+    _atomic_write_json(path, config)
+
+def _atomic_write_json(path: str, value):
     absolute_path = os.path.abspath(path)
-    temp_path = absolute_path + ".tmp"
-    with open(temp_path,'w',encoding='utf-8') as file:
-        json.dump(config,file,indent=4)
-        file.write('\n')
-    os.replace(temp_path,absolute_path)
+    directory = os.path.dirname(absolute_path)
+    descriptor, temp_path = tempfile.mkstemp(prefix=".infinity-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
+            json.dump(value, file, indent=4)
+            file.write('\n')
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp_path, absolute_path)
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+def _atomic_copy(source: str, destination: str):
+    destination = os.path.abspath(destination)
+    descriptor, temp_path = tempfile.mkstemp(
+        prefix=".infinity-", suffix=".tmp", dir=os.path.dirname(destination)
+    )
+    os.close(descriptor)
+    try:
+        shutil.copyfile(source, temp_path)
+        os.replace(temp_path, destination)
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+def _read_history_file(path: str):
+    with open(path, 'r', encoding='utf-8-sig') as file:
+        data = json.load(file)
+    if not isinstance(data, list):
+        raise ValueError(f"History file must contain a JSON array: {path}")
+    return normalize_history(data)
 
 def get_base64_url(path:str):
     with open(path,'rb') as f:
@@ -155,18 +307,177 @@ def log(line:str,path:str=r'.\data\logs.log',level:Literal["DEBUG","INFO","WARN"
     with open(path,'a',encoding='utf-8') as file:
         file.write(json.dumps(d)+'\n')
 
-def save_history(history:list):
-    #log("History Saved utils.txt save_history() line 63",path=r".\data\debug.txt",level="DEBUG")
-    with open(r'.\data\history.json','w',encoding='utf-8') as f:
-        json.dump(normalize_history(history),f,indent=4)
-    
-def load_history():
+def _load_legacy_history():
     try:
-        with open(r".\data\history.json",'r',encoding='utf-8-sig') as file:
-            return normalize_history(json.load(file))
+        return _read_history_file(HISTORY_PATH)
     except FileNotFoundError:
-        #return [{"role":"system","content":SYSTEM_PROMPT.format(tool_set="global_tools",instructions=None,memory=read_memory(),dt=get_datetime())}]
+        if os.path.isfile(HISTORY_BACKUP_PATH):
+            log("History file is missing; restoring conversation from its backup.", level="WARN")
+            return _read_history_file(HISTORY_BACKUP_PATH)
         return [{"role":"system","content":SYSTEM_PROMPT}]
+    except ValueError as history_error:
+        if not os.path.isfile(HISTORY_BACKUP_PATH):
+            raise
+        try:
+            backup = _read_history_file(HISTORY_BACKUP_PATH)
+        except ValueError as backup_error:
+            raise history_error from backup_error
+        log("History file is invalid; restored conversation from its backup.", level="WARN")
+        return backup
+
+@contextmanager
+def _session_connection():
+    connection = sqlite3.connect(SESSION_DB_PATH, timeout=10)
+    try:
+        connection.execute("PRAGMA busy_timeout = 10000")
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+def _ensure_session_store():
+    directory = os.path.dirname(os.path.abspath(SESSION_DB_PATH))
+    os.makedirs(directory, exist_ok=True)
+    with _session_connection() as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                tool_set TEXT,
+                history_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        existing = connection.execute(
+            "SELECT 1 FROM sessions WHERE id = ?", ("default",)
+        ).fetchone()
+        if existing is None:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT 1 FROM sessions WHERE id = ?", ("default",)
+            ).fetchone()
+            if existing is None:
+                now = datetime.now().astimezone().isoformat()
+                connection.execute(
+                    """INSERT INTO sessions (id, name, tool_set, history_json, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        "default",
+                        "Default",
+                        None,
+                        json.dumps(_load_legacy_history(), ensure_ascii=False),
+                        now,
+                        now,
+                    ),
+                )
+
+def current_session_id():
+    _ensure_session_store()
+    return _ACTIVE_SESSION_ID
+
+def list_sessions():
+    _ensure_session_store()
+    with _session_connection() as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            "SELECT id, name, tool_set, created_at, updated_at FROM sessions ORDER BY updated_at DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+def get_session(session_id: str):
+    _ensure_session_store()
+    with _session_connection() as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT id, name, tool_set, created_at, updated_at FROM sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+def create_session(name: str, tool_set: str = None):
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Session name cannot be empty.")
+    name = name.strip()
+    if len(name) > 80:
+        raise ValueError("Session name must be 80 characters or fewer.")
+    _ensure_session_store()
+    session_id = uuid.uuid4().hex[:12]
+    now = datetime.now().astimezone().isoformat()
+    initial_history = [{"role": "system", "content": SYSTEM_PROMPT}]
+    with _session_connection() as connection:
+        connection.execute(
+            """INSERT INTO sessions (id, name, tool_set, history_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (
+                session_id,
+                name,
+                tool_set,
+                json.dumps(initial_history, ensure_ascii=False),
+                now,
+                now,
+            ),
+        )
+    return session_id
+
+def set_active_session(session_id: str):
+    global _ACTIVE_SESSION_ID
+    if get_session(session_id) is None:
+        raise ValueError(f"Unknown session ID: {session_id}")
+    _ACTIVE_SESSION_ID = session_id
+
+def update_session_tool_set(session_id: str, tool_set: str):
+    _ensure_session_store()
+    with _session_connection() as connection:
+        cursor = connection.execute(
+            "UPDATE sessions SET tool_set = ?, updated_at = ? WHERE id = ?",
+            (tool_set, datetime.now().astimezone().isoformat(), session_id),
+        )
+        if cursor.rowcount == 0:
+            raise ValueError(f"Unknown session ID: {session_id}")
+
+def save_history(history: list, session_id: str = None):
+    normalized = normalize_history(history)
+    session_id = session_id or _ACTIVE_SESSION_ID
+    _ensure_session_store()
+    with _HISTORY_LOCK:
+        with _session_connection() as connection:
+            cursor = connection.execute(
+                "UPDATE sessions SET history_json = ?, updated_at = ? WHERE id = ?",
+                (
+                    json.dumps(normalized, ensure_ascii=False),
+                    datetime.now().astimezone().isoformat(),
+                    session_id,
+                ),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError(f"Unknown session ID: {session_id}")
+        if session_id == "default":
+            if os.path.isfile(HISTORY_PATH):
+                try:
+                    _read_history_file(HISTORY_PATH)
+                except ValueError:
+                    log("History file is invalid; preserving the existing backup.", level="WARN")
+                else:
+                    _atomic_copy(HISTORY_PATH, HISTORY_BACKUP_PATH)
+            _atomic_write_json(HISTORY_PATH, normalized)
+
+def load_history(session_id: str = None):
+    session_id = session_id or _ACTIVE_SESSION_ID
+    _ensure_session_store()
+    with _session_connection() as connection:
+        row = connection.execute(
+            "SELECT history_json FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+    if row is None:
+        raise ValueError(f"Unknown session ID: {session_id}")
+    data = json.loads(row[0])
+    if not isinstance(data, list):
+        raise ValueError(f"Session history must contain a JSON array: {session_id}")
+    return normalize_history(data)
 
 def _responses_content(content, role):
     if content is None or isinstance(content, str):

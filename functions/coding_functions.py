@@ -131,8 +131,8 @@ def create_directory(dirPath):
     resolved = _resolve_path(dirPath)
     if not resolved:
         return {"role": "tool", "name": "create_directory", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
-    result = os.makedirs(resolved, exist_ok=True)
-    return {"role": "tool", "name": "create_directory", "content": [{'type': 'input_text', 'text': result}]}
+    os.makedirs(resolved, exist_ok=True)
+    return {"role": "tool", "name": "create_directory", "content": [{'type': 'input_text', 'text': f"Created directory: {resolved}"}]}
 
 
 def create_file(filePath, content):
@@ -152,7 +152,8 @@ def list_dir(path):
     if not resolved:
         return {"role": "tool", "name": "list_dir", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     result = os.listdir(resolved)
-    return {"role": "tool", "name": "list_dir", "content": [{'type': 'input_text', 'text': result}]}
+    output = "\n".join(result) if result else "Directory is empty."
+    return {"role": "tool", "name": "list_dir", "content": [{'type': 'input_text', 'text': output}]}
 
 
 def read_file(filePath, startLine, endLine):
@@ -174,7 +175,8 @@ def file_search(query, maxResults=None):
     matches = glob.glob(resolved_query, recursive=True)
     if maxResults is not None:
         matches = matches[:maxResults]
-    return {"role": "tool", "name": "file_search", "content": [{'type': 'input_text', 'text': matches}]}
+    output = "\n".join(matches) if matches else "No files matched the pattern."
+    return {"role": "tool", "name": "file_search", "content": [{'type': 'input_text', 'text': output}]}
 
 
 def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIgnoredFiles=False):
@@ -221,7 +223,8 @@ def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIg
     if maxResults is not None:
         matches = matches[:maxResults]
 
-    return {"role": "tool", "name": "grep_search", "content": [{'type': 'input_text', 'text': matches}]}
+    output = "\n".join(matches) if matches else "No files matched the search."
+    return {"role": "tool", "name": "grep_search", "content": [{'type': 'input_text', 'text': output}]}
 
 
 def replace_string_in_file(filePath, oldString, newString):
@@ -247,8 +250,10 @@ def multi_replace_string_in_file(explanation, replacements):
         file_path = _resolve_path(replacement["filePath"])
         old_string = replacement["oldString"]
         new_string = replacement["newString"]
-        results.append(replace_string_in_file(file_path, old_string, new_string))
-    return {"role": "tool", "name": "multi_replace_string_in_file", "content": [{'type': 'input_text', 'text': results}]}
+        replace_string_in_file(file_path, old_string, new_string)
+        results.append(file_path)
+    output = "\n".join(f"Updated: {file_path}" for file_path in results)
+    return {"role": "tool", "name": "multi_replace_string_in_file", "content": [{'type': 'input_text', 'text': output or "No files were updated."}]}
 
 
 def create_new_jupyter_notebook(path):
@@ -596,6 +601,8 @@ def patch_cell(notebook_path, cell_id, old_line, new_line):
 
     source = cell["source"]
     if isinstance(source, list):
+        if not all(isinstance(line, str) for line in source):
+            raise ValueError(f"Notebook cell source must contain only strings: {cell_id}")
         source_text = "".join(source)
     else:
         source_text = str(source)
@@ -604,7 +611,7 @@ def patch_cell(notebook_path, cell_id, old_line, new_line):
     cell["source"] = updated_text.splitlines(keepends=True)
 
     _save_notebook(resolved_path, notebook)
-    return {"role": "tool", "name": "patch_cell", "content": [{'type': 'input_text', 'text': cell}]}
+    return {"role": "tool", "name": "patch_cell", "content": [{'type': 'input_text', 'text': _format_notebook_result(cell)}]}
 
 
 coding_tool_map = {

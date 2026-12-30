@@ -19,7 +19,12 @@ It is designed for:
 - Wikipedia lookup support
 - File and directory management tools
 - Reading support for plain text, CSV, JSON, PDF, DOCX, and images
-- Persistent chat history and memory consolidation
+- Persistent chat history with atomic saves and recovery from the last valid backup
+- Named resumable conversation sessions
+- Per-action approval for file changes, screen capture, desktop actions, and unknown tools
+- Configurable provider profiles, request retries, health checks, and tool-turn limits
+- Optional local lifecycle hooks for run and tool events
+- Memory consolidation
 - Rich terminal UI with markdown formatting
 - Local English voice transcription in the web host and desktop GUI using faster-whisper
 
@@ -109,15 +114,61 @@ Example:
 - `buffer_token`: Reserved token buffer before truncation, defaults to 2048 tokens
 - `api_key`: API key for authentication
 - `model_id`: Model name to use
-- `primary_monitor`: monitor number for screenshot tools, defaults to 1
+- `primary_monitor`: 1-based display number from Windows Display settings; on other platforms, the 1-based monitor number used by MSS. Screenshot tools map Windows display numbers to the matching monitor, defaults to 1
+- `weather_city`: city used by the desktop GUI's Weather mode
 - `screen_resolution`: screen size for the selected write target, defaults to { "x": 1920, "y": 1080 }
 - `keep_images`: maximum number of screenshots/images retained in context, defaults to 999
-- `n_retry`: retry count for external requests
+- `n_retry`: maximum number of SDK retries for transient model API request failures (defaults to 3)
+- `request_timeout`: model API request timeout in seconds (defaults to 120)
+- `max_agent_turns`: maximum tool-call rounds in one user request (defaults to 20)
 - `max_characters`: max character length for fetched web content, defaults to 10k characters
+- `provider_profiles`: optional named endpoint/model overrides
+- `active_provider`: optional profile selected at startup; `/provider default` restores top-level settings
+
+Conversation history is saved to `data/history.json`. Before replacing a valid history file, Infinity keeps its previous version in `data/history.json.bak`; if the main file is missing or invalid, the backup is used and a warning is logged. If both files are invalid, startup reports the parse error rather than silently discarding history.
+
+Named sessions are stored in `data/sessions.sqlite3` using SQLite transactions. Known read-only tools run without a prompt; file changes, desktop actions, screen capture, and unknown tools require per-action approval in the CLI, desktop GUI, or browser host. A declined action is recorded as denied and is not executed.
+
+Optional lifecycle hooks can be configured as arrays of argument arrays in `config.json`. Commands receive one JSON event on stdin and run without a shell; non-zero exit status blocks a `before_run` or `before_tool` action. Hook payloads include the current prompt or tool arguments, so only configure commands you trust.
+
+```json
+{
+  "hooks": {
+    "before_run": [],
+    "after_run": [],
+    "before_tool": [],
+    "after_tool": []
+  }
+}
+```
+
+For example, `"before_run": [["python", "scripts/validate_prompt.py"]]` executes the program with `["python", "scripts/validate_prompt.py"]` as argv and the event JSON on stdin. It does not interpret shell syntax.
 
 Important:
-- `api_key` and `model_id` are required
+- `api_key` and `model_id` are required in the top-level configuration or selected profile
 - other fields are optional and fall back to defaults
+
+Provider profiles can hold different compatible endpoints and credentials:
+
+```json
+{
+  "active_provider": "local",
+  "provider_profiles": {
+    "local": {
+      "base_url": "http://127.0.0.1:8002/v1",
+      "api_key": "your-local-key",
+      "model_id": "local-model"
+    },
+    "cloud": {
+      "base_url": "https://provider.example/v1",
+      "api_key": "your-cloud-key",
+      "model_id": "cloud-model"
+    }
+  }
+}
+```
+
+Use `/providers` to list profiles and `/provider <name|default>` to switch. Switching is manual; Infinity does not automatically replay requests on another provider because model compatibility and tool-call safety can differ.
 
 ## Running Infinity
 
@@ -141,11 +192,23 @@ To launch the desktop interface:
 python GUI.py
 ```
 
+The desktop GUI opens as a thin, black bezel-style island at the top-center of the `primary_monitor` selected in `config.json`. On Windows, this value follows the display numbering shown in Windows Display settings. Hover over it to expand the panel. Use the arrows to switch between Standby, Weather, Timer, Media, Stopwatch, and Infinity Chatbot; the corner expand control opens a taller panel, and the collapse control returns to the bezel. The dark theme uses a near-black panel background; the expanded panel animates below the top edge and uses a consistent width across modes.
+
+Open Settings from the expanded panel to configure the existing model/endpoint settings and Weather City. The GUI uses a consistent near-black theme, and the collapsed bezel remains black. Weather mode shows the configured city's current conditions, with results cached briefly so switching back is fast. Weather requires an internet connection. Media controls send the Windows previous, play/pause, and next media keys to the current system media session.
+
 To launch the browser interface:
 
 ```bash
 python host.py
 ```
+
+The browser host binds to `127.0.0.1` by default. To access it from another device, set a password explicitly:
+
+```bash
+python host.py --host 0.0.0.0 --password "choose-a-password"
+```
+
+The host rejects non-loopback bindings without `--password`.
 
 Windows users can also use `CUI.bat`, `GUI.bat`, or `RUN.bat`. See the launcher scripts for their configuration.
 
@@ -169,10 +232,20 @@ The app supports these commands from the CLI:
 - `/memory` — show active memory profile
 - `/general_tools` — switch back to the general tool set
 - `/tools` — show the active tool set
+- `/health` — check endpoint connectivity and configured model availability
+- `/providers` — list configured provider profiles
+- `/provider <name|default>` — switch provider/model configuration
+- `/sessions` — list saved conversations
+- `/new_session <name>` — start a separate named conversation
+- `/resume <session-id>` — resume a saved conversation
 - `/del` — delete current conversation context
 - `/exit` or `/bye` — exit the app
 
 `/tokens` displays `usage.total_tokens` from the most recent Responses API result. It starts at 0 after restarting and updates when a response completes.
+
+`/health` uses the configured endpoint's model-list API with a short timeout and reports whether the configured model appears in the result. Some compatible servers may not expose model listing; the command reports that endpoint error explicitly.
+
+Sessions are available through these commands in the CLI, desktop GUI, and browser host. Existing `data/history.json` is migrated into a `Default` session on first startup; the original file remains as a compatibility copy. Use `/sessions` to find an ID, `/new_session <name>` to branch into a new conversation, and `/resume <session-id>` to switch back. Each session keeps its own conversation and toolset; switching clears unsaved image attachments and workspace selections.
 
 ## Tool sets
 
@@ -273,6 +346,7 @@ Infinity/
 │   └── minimum_requirements.txt
 ├── data/
 │   ├── history.json
+│   ├── sessions.sqlite3
 │   ├── memory.md
 │   └── Shortcuts.md
 └── .venv/          # local virtual environment

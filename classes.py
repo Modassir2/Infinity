@@ -25,32 +25,76 @@ chrome_path = next((path for path in possible_paths if os.path.exists(path)), No
 class Config:
     def __init__(self):
         self.update_config()
-    def update_config(self):
-        config = utils.load_config()
+    def update_config(self, provider_name=None, use_default=False):
+        root_config = utils.load_config()
+        config, active_provider = utils.resolve_provider_config(
+            root_config,
+            provider_name=provider_name,
+            use_default=use_default,
+        )
         base_url = config.get("base_url","https://api.openai.com/v1")
-        self.url = base_url
-        self.n_retry = config.get("n_retry",3)
-        self.max_chrs = config.get("max_characters",10000)
-        self.api_key = config.get("api_key")
-        if not self.api_key:
+        n_retry = config.get("n_retry",3)
+        if isinstance(n_retry, bool) or not isinstance(n_retry, int) or n_retry < 0:
+            raise ValueError("'n_retry' must be a non-negative integer")
+        max_agent_turns = config.get("max_agent_turns",20)
+        if (
+            isinstance(max_agent_turns, bool)
+            or not isinstance(max_agent_turns, int)
+            or max_agent_turns < 1
+        ):
+            raise ValueError("'max_agent_turns' must be a positive integer")
+        request_timeout = config.get("request_timeout",120)
+        if (
+            isinstance(request_timeout, bool)
+            or not isinstance(request_timeout, (int, float))
+            or request_timeout <= 0
+        ):
+            raise ValueError("'request_timeout' must be a positive number of seconds")
+        api_key = config.get("api_key")
+        if not api_key:
             raise ValueError("'api_key' not provided in config.json")
-        self.client = OpenAI(base_url=self.url,api_key=self.api_key)
-        self.model = config.get("model_id")
-        if not self.model:
+        model = config.get("model_id")
+        if not model:
             raise ValueError("'model_id' not provided in config.json")
-        self.ctx_token = config.get("context_length",8192)
-        self.buffer_token = int(config.get("buffer_token",2048))
+        ctx_token = config.get("context_length",8192)
+        buffer_token = int(config.get("buffer_token",2048))
         def_res = {'x':1920,'y':1080}
-        self.res_x = int(config.get("screen_resolution",def_res)['x'])
-        self.res_y = int(config.get("screen_resolution",def_res)['y'])
-        self.mon = int(config.get("primary_monitor",1))
-        self.image_n = int(config.get("keep_images",999))
+        res_x = int(config.get("screen_resolution",def_res)['x'])
+        res_y = int(config.get("screen_resolution",def_res)['y'])
+        mon = int(config.get("primary_monitor",1))
+        image_n = int(config.get("keep_images",999))
         browser_path = config.get("chrome_path",chrome_path)
         if browser_path:
             webbrowser.register("chrome",None,webbrowser.BackgroundBrowser(browser_path))
-            self.browser = webbrowser.get("chrome")
+            browser = webbrowser.get("chrome")
         else:
-            self.browser = webbrowser
+            browser = webbrowser
+        client = OpenAI(
+            base_url=base_url,
+            api_key=api_key,
+            max_retries=n_retry,
+            timeout=float(request_timeout),
+        )
+        old_client = getattr(self, "client", None)
+        self.provider_profiles = root_config.get("provider_profiles", {})
+        self.active_provider = active_provider or "default"
+        self.url = base_url
+        self.n_retry = n_retry
+        self.max_agent_turns = max_agent_turns
+        self.request_timeout = float(request_timeout)
+        self.max_chrs = config.get("max_characters",10000)
+        self.api_key = api_key
+        self.client = client
+        self.model = model
+        self.ctx_token = ctx_token
+        self.buffer_token = buffer_token
+        self.res_x = res_x
+        self.res_y = res_y
+        self.mon = mon
+        self.image_n = image_n
+        self.browser = browser
+        if old_client is not None:
+            old_client.close()
 
 
 
@@ -66,10 +110,12 @@ class History:
     def __init__(self):
         #Main items
         self.user_turn = True
+        self.run_tool_turns = 0
         self.instructions=None
-        self.history = utils.load_history()
+        self.session_id = utils.current_session_id()
+        self.history = utils.load_history(self.session_id)
         self.optimize_history()
-        utils.save_history(self.history)
+        utils.save_history(self.history, self.session_id)
         self.tokens = 0
         self.timer=False
     def update_sys_prompt(self):

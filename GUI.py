@@ -1,4 +1,5 @@
 import html as _html
+import json
 import math
 import os
 import re
@@ -6,15 +7,31 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QObject,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QParallelAnimationGroup,
+    QPropertyAnimation,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
+    QIntValidator,
     QAbstractTextDocumentLayout,
     QBrush,
     QColor,
     QDesktopServices,
     QFont,
     QFontMetrics,
+    QCursor,
     QGuiApplication,
     QKeySequence,
     QLinearGradient,
@@ -37,13 +54,16 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFileDialog,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QLayout,
     QMenu,
     QMessageBox,
     QPushButton,
     QScrollBar,
+    QStackedWidget,
     QSpinBox,
     QTextEdit,
     QVBoxLayout,
@@ -51,6 +71,8 @@ from PySide6.QtWidgets import (
 )
 
 from markdown_it import MarkdownIt
+import mss
+import requests
 
 try:
     from pygments import highlight as _pyg_highlight
@@ -83,36 +105,21 @@ def _scaled(c, k):
 
 
 class Palette:
-    def __init__(self, dark):
-        self.dark = dark
-        if dark:
-            self.bg_a, self.bg_b = _qc("#0B1030"), _qc("#1C1046")
-            self.blobs = [("#3D6BFF", 0.60), ("#9B4DFF", 0.55), ("#00D4B4", 0.34), ("#FF4F9A", 0.38)]
-            self.glass_top, self.glass_bot = QColor(255, 255, 255, 46), QColor(255, 255, 255, 14)
-            self.smoke = QColor(8, 10, 32, 70)
-            self.rim_hi, self.rim_lo, self.rim_hi2 = QColor(255, 255, 255, 190), QColor(255, 255, 255, 26), QColor(255, 255, 255, 90)
-            self.sheen, self.glow = 46, 22
-            self.text_c, self.dim_c = _qc("#F2F4FF"), _qc("#9EA8D4")
-            self.link = "#8FB4FF"
-            self.accent = _qc("#6C8CFF")
-            self.user_a, self.user_b = QColor(80, 125, 255, 175), QColor(145, 90, 255, 160)
-            self.sel_c = QColor(110, 150, 255, 120)
-            self.code_bg, self.inline_code = "rgba(0,0,24,38%)", "rgba(255,255,255,14%)"
-            self.pyg_style = "monokai"
-        else:
-            self.bg_a, self.bg_b = _qc("#DCE8FF"), _qc("#F1E4FF")
-            self.blobs = [("#5B8DFF", 0.55), ("#C07CFF", 0.45), ("#40E0C8", 0.40), ("#FF8FBF", 0.45)]
-            self.glass_top, self.glass_bot = QColor(255, 255, 255, 178), QColor(255, 255, 255, 80)
-            self.smoke = QColor(255, 255, 255, 0)
-            self.rim_hi, self.rim_lo, self.rim_hi2 = QColor(255, 255, 255, 255), QColor(120, 135, 190, 55), QColor(255, 255, 255, 200)
-            self.sheen, self.glow = 90, 50
-            self.text_c, self.dim_c = _qc("#1A2042"), _qc("#5A6591")
-            self.link = "#2457E6"
-            self.accent = _qc("#4F73F5")
-            self.user_a, self.user_b = QColor(70, 110, 245, 228), QColor(130, 86, 240, 218)
-            self.sel_c = QColor(80, 120, 255, 95)
-            self.code_bg, self.inline_code = "rgba(30,40,100,10%)", "rgba(30,40,100,12%)"
-            self.pyg_style = "friendly"
+    """Black, white and neutral greys only."""
+
+    def __init__(self, dark=True):
+        self.dark = True
+        self.glass_top, self.glass_bot = QColor(255, 255, 255, 14), QColor(255, 255, 255, 4)
+        self.smoke = QColor(0, 0, 0, 210)
+        self.rim_hi, self.rim_lo, self.rim_hi2 = QColor(255, 255, 255, 105), QColor(255, 255, 255, 20), QColor(255, 255, 255, 55)
+        self.sheen, self.glow = 12, 6
+        self.text_c, self.dim_c = _qc("#FFFFFF"), _qc("#A1A1A6")
+        self.link = "#FFFFFF"
+        self.accent = _qc("#FFFFFF")
+        self.user_a, self.user_b = QColor(58, 58, 60), QColor(44, 44, 46)
+        self.sel_c = QColor(255, 255, 255, 70)
+        self.code_bg, self.inline_code = "#1C1C1E", "rgba(255,255,255,14%)"
+        self.pyg_style = "bw"
 
 
 P = Palette(True)
@@ -137,19 +144,33 @@ def system_is_dark():
 
 def app_qss():
     d = P.dark
-    bg = "#1A1F3F" if d else "#F4F6FF"
-    fg = "#F2F4FF" if d else "#1A2042"
-    bd = "rgba(255,255,255,45)" if d else "rgba(60,80,160,55)"
-    handle = "rgba(190,200,255,90)" if d else "rgba(70,90,180,115)"
+    bg = "#08090B" if d else "#F4F6FF"
+    fg = "#FFFFFF" if d else "#1A2042"
+    bd = "rgba(255,255,255,42)" if d else "rgba(60,80,160,55)"
+    field_bg = "rgba(255,255,255,8)" if d else "rgba(30,40,100,8)"
+    button_bg = "rgba(255,255,255,10)" if d else "rgba(30,40,100,8)"
+    hover_bg = "rgba(255,255,255,22)" if d else "rgba(255,255,255,40)"
+    handle = "rgba(255,255,255,70)" if d else "rgba(70,90,180,115)"
     return f"""
     QToolTip {{ background:{bg}; color:{fg}; border:1px solid {bd}; padding:4px 8px; }}
+    QDialog {{ background:{bg}; color:{fg}; }}
+    QLineEdit, QTextEdit {{ color:{fg}; background:{field_bg}; border:1px solid {bd}; border-radius:7px; padding:5px; }}
+    QCheckBox {{ color:{fg}; }}
     QMenu {{ background:{bg}; color:{fg}; border:1px solid {bd}; border-radius:10px; padding:5px; }}
     QMenu::item {{ padding:6px 22px; border-radius:6px; }}
-    QMenu::item:selected {{ background:rgba(108,140,255,115); }}
-    QMenu::item:disabled {{ color:rgba(150,150,170,150); }}
+    QMenu::item:selected {{ background:rgba(255,255,255,45); }}
+    QMenu::item:disabled {{ color:rgba(150,150,150,150); }}
+    QLabel {{ color:{fg}; background:transparent; }}
+    QPushButton {{ color:{fg}; background:{button_bg}; border:1px solid {bd}; border-radius:11px; padding:6px 12px; }}
+    QPushButton:hover {{ background:{hover_bg}; }}
+    QPushButton:disabled {{ color:rgba(150,150,150,145); }}
+    QSpinBox {{ color:{fg}; background:{field_bg}; border:1px solid {bd}; border-radius:8px; padding:5px; }}
+    QSpinBox::up-button, QSpinBox::down-button {{ background:{button_bg}; border-left:1px solid {bd}; width:18px; }}
+    QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background:{hover_bg}; }}
+    QSpinBox QLineEdit {{ border:none; padding:0px; background:transparent; }}
     QScrollBar:vertical {{ background:transparent; width:8px; margin:2px 1px; }}
     QScrollBar::handle:vertical {{ background:{handle}; border-radius:3px; min-height:28px; }}
-    QScrollBar::handle:vertical:hover {{ background:rgba(200,210,255,160); }}
+    QScrollBar::handle:vertical:hover {{ background:rgba(255,255,255,150); }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height:0px; }}
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background:transparent; }}
     """
@@ -226,31 +247,15 @@ def paint_orb(p, c, r, t=0.0, glyph=True):
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     r = r * (1.0 + 0.025 * math.sin(t * 2.0))
-    glow = QRadialGradient(c, r * 2.4)
-    a = P.accent
-    glow.setColorAt(0.0, QColor(a.red(), a.green(), a.blue(), 95))
-    glow.setColorAt(1.0, QColor(a.red(), a.green(), a.blue(), 0))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QBrush(glow))
-    p.drawEllipse(c, r * 2.4, r * 2.4)
-    body = QRadialGradient(QPointF(c.x() - r * 0.35, c.y() - r * 0.40), r * 1.55)
-    body.setColorAt(0.0, QColor("#D5E3FF"))
-    body.setColorAt(0.45, QColor("#6C8CFF"))
-    body.setColorAt(1.0, QColor("#7A3FE0"))
-    p.setBrush(QBrush(body))
+    p.setBrush(QColor("#FFFFFF"))
     p.drawEllipse(c, r, r)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(255, 255, 255, 170), 1.0))
-    p.drawEllipse(c, r - 0.5, r - 0.5)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255, 140))
-    p.drawEllipse(QPointF(c.x() - r * 0.33, c.y() - r * 0.50), r * 0.34, r * 0.18)
     if glyph:
         f = QFont()
         f.setPointSizeF(max(6.0, r * 0.95))
         f.setBold(True)
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255, 235))
+        p.setPen(QColor("#000000"))
         p.drawText(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), Qt.AlignmentFlag.AlignCenter, "\u221e")
     p.restore()
 
@@ -292,15 +297,24 @@ def draw_icon(p, kind, r, col):
         p.setBrush(col)
         p.drawPath(path)
     elif kind == "settings":
-        p.drawEllipse(c, k * 0.42, k * 0.42)
-        p.save()
-        p.translate(c)
-        for angle in (0, 45, 90, 135):
-            p.save()
-            p.rotate(angle)
-            p.drawRoundedRect(QRectF(-k * 0.12, -k, k * 0.24, k * 0.55), k * 0.08, k * 0.08)
-            p.restore()
-        p.restore()
+        teeth, outer, inner = 8, k * 1.55, k * 1.14
+        step = 2 * math.pi / teeth
+        gear = QPainterPath()
+        gear.setFillRule(Qt.FillRule.OddEvenFill)
+        for i in range(teeth):
+            # each tooth: rise, flat top, fall, then the valley before the next one
+            for j, (turn, rad) in enumerate(((-0.30, inner), (-0.18, outer), (0.18, outer), (0.30, inner))):
+                a = (i + turn) * step
+                point = c + P_(math.cos(a) * rad, math.sin(a) * rad)
+                if i == 0 and j == 0:
+                    gear.moveTo(point)
+                else:
+                    gear.lineTo(point)
+        gear.closeSubpath()
+        gear.addEllipse(c, k * 0.55, k * 0.55)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(col)
+        p.drawPath(gear)
     elif kind == "pin":
         p.save()
         p.translate(c)
@@ -315,6 +329,18 @@ def draw_icon(p, kind, r, col):
         path.cubicTo(c.x() + k * 1.2, c.y() + k * 0.05, c.x() + k * 0.85, c.y() + k * 1.15, c.x(), c.y() + k * 1.15)
         path.cubicTo(c.x() - k * 0.85, c.y() + k * 1.15, c.x() - k * 1.2, c.y() + k * 0.05, c.x(), c.y() - k * 1.15)
         p.drawPath(path)
+    elif kind in ("left", "right"):
+        direction = -1 if kind == "left" else 1
+        tip = c + P_(direction * k, 0)
+        p.drawLine(c + P_(-direction * k, 0), tip)
+        p.drawLine(tip, tip + P_(-direction * k * 0.65, -k * 0.7))
+        p.drawLine(tip, tip + P_(-direction * k * 0.65, k * 0.7))
+    elif kind in ("expand", "collapse"):
+        sign = 1 if kind == "expand" else -1
+        p.drawLine(c + P_(-k, -k * sign), c + P_(-k * 0.25, -k * sign))
+        p.drawLine(c + P_(-k, -k * sign), c + P_(-k, -k * 0.25 * sign))
+        p.drawLine(c + P_(k, k * sign), c + P_(k * 0.25, k * sign))
+        p.drawLine(c + P_(k, k * sign), c + P_(k, k * 0.25 * sign))
 
 
 # ======================================================================================
@@ -459,15 +485,20 @@ class GlassButton(QAbstractButton):
             lg = QLinearGradient(r.topLeft(), r.bottomRight())
             lg.setColorAt(0, P.user_a)
             lg.setColorAt(1, P.user_b)
-            tint = QBrush(lg)
+            tint = QBrush(QColor("#FFFFFF"))
         elif self.isChecked():
-            tint = QColor(P.accent.red(), P.accent.green(), P.accent.blue(), 120)
+            tint = QColor(P.accent.red(), P.accent.green(), P.accent.blue(), 55)
         elif self._hover and enabled:
             tint = QColor(255, 255, 255, 48 if P.dark else 120)
         if self.isDown() and enabled:
             r = r.adjusted(1, 1, -1, -1)
-        glass_panel(p, r, r.height() / 2, tint=tint, strength=0.9 if enabled else 0.5)
-        col = QColor("#FFFFFF") if (self.accent and enabled) else QColor(P.text_c)
+        if self.accent and enabled:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(tint)
+            p.drawEllipse(r)
+        else:
+            glass_panel(p, r, r.height() / 2, tint=tint, strength=0.9 if enabled else 0.5)
+        col = QColor("#000000") if (self.accent and enabled) else QColor(P.text_c)
         if not enabled:
             col.setAlpha(110)
         draw_icon(p, self.kind, r, col)
@@ -552,9 +583,10 @@ class InputEdit(QTextEdit):
         self.setAcceptRichText(False)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.document().setDocumentMargin(3)
-        self.setPlaceholderText("Message Infinity\u2026  (type /help for commands)")
+        self.setPlaceholderText("Message Infinity\u2026")
         self.viewport().setAutoFillBackground(False)
         self.setFixedHeight(28)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.document().documentLayout().documentSizeChanged.connect(self._fit)
 
     def _fit(self, size):
@@ -575,8 +607,8 @@ class InputEdit(QTextEdit):
 
     def restyle(self):
         self.setStyleSheet(
-            f"QTextEdit {{ background: transparent; border: none; color: {P.text_c.name()};"
-            f" selection-background-color: rgba(108,140,255,130); }}"
+            f"QTextEdit {{ background: transparent; border: none; padding: 0px; color: {P.text_c.name()};"
+            f" selection-background-color: rgba(255,255,255,70); }}"
         )
         pal = self.palette()
         pal.setColor(QPalette.ColorRole.PlaceholderText, P.dim_c)
@@ -622,6 +654,7 @@ class SettingsDialog(QDialog):
         self.api_key = QLineEdit(str(self.original.get("api_key", "")))
         self.model_id = QLineEdit(str(self.original.get("model_id", "")))
         self.chrome_path = QLineEdit(str(self.original.get("chrome_path", "")))
+        self.weather_city = QLineEdit(str(self.original.get("weather_city", "")))
 
         self.context_length = QSpinBox()
         self.context_length.setRange(1, 10_000_000)
@@ -652,6 +685,7 @@ class SettingsDialog(QDialog):
         form.addRow("Base URL", self.base_url)
         form.addRow("API Key", self.api_key)
         form.addRow("Model ID", self.model_id)
+        form.addRow("Weather City", self.weather_city)
         form.addRow("Context Length", self.context_length)
         form.addRow("Buffer Token", self.buffer_token)
         form.addRow("Primary Monitor", self.primary_monitor)
@@ -711,6 +745,7 @@ class SettingsDialog(QDialog):
             "buffer_token": self.buffer_token.value(),
             "api_key": self.api_key.text().strip(),
             "model_id": self.model_id.text().strip(),
+            "weather_city": self.weather_city.text().strip(),
             "primary_monitor": self.primary_monitor.value(),
             "screen_resolution": {
                 "x": self.screen_x.value(),
@@ -754,39 +789,37 @@ class SettingsDialog(QDialog):
 class TitleBar(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedHeight(46)
+        self.setFixedHeight(36)
         self._t = 0.0
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 9, 0)
-        lay.setSpacing(6)
+        lay.setContentsMargins(30, 0, 2, 0)
+        lay.setSpacing(4)
+        self.btn_prev = GlassButton("left", 25, "Previous mode")
+        self.mode_label = QLabel("Standby")
+        self.mode_label.setMinimumWidth(76)
+        self.mode_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.btn_next = GlassButton("right", 25, "Next mode")
+        lay.addWidget(self.btn_prev)
+        lay.addWidget(self.mode_label)
+        lay.addWidget(self.btn_next)
         lay.addStretch(1)
-        self.btn_new = GlassButton("plus", 28, "New chat")
-        self.btn_theme = GlassButton("theme", 28, "Toggle light / dark glass")
-        self.btn_settings = GlassButton("settings", 28, "Settings")
-        self.btn_pin = GlassButton("pin", 28, "Always on top", checkable=True)
-        self.btn_opacity = GlassButton("drop", 28, "Window opacity: 100%")
-        self.btn_min = GlassButton("min", 28, "Minimize")
-        self.btn_close = GlassButton("close", 28, "Close")
-        for b in (self.btn_new, self.btn_theme, self.btn_settings, self.btn_pin, self.btn_opacity, self.btn_min, self.btn_close):
+        self.btn_new = GlassButton("plus", 25, "New chat")
+        self.btn_settings = GlassButton("settings", 25, "Settings")
+        self.btn_tall = GlassButton("expand", 25, "Taller chat")
+        self.btn_pin = GlassButton("pin", 25, "Always on top", checkable=True)
+        self.btn_min = GlassButton("min", 25, "Minimize to top edge")
+        self.btn_close = GlassButton("close", 25, "Close")
+        for b in (self.btn_new, self.btn_tall, self.btn_settings, self.btn_pin, self.btn_min, self.btn_close):
             lay.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
 
-    def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton and self.window().windowHandle():
-            self.window().windowHandle().startSystemMove()
+    def set_mode(self, name):
+        self.mode_label.setText(name)
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        glass_panel(p, r, 20)
-        paint_orb(p, QPointF(27, self.height() / 2), 10.5, self._t)
-        f = QFont(self.font())
-        f.setPointSizeF(10.8)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(P.text_c)
-        p.drawText(QRectF(50, 0, 160, self.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Infinity AI")
+        paint_orb(p, QPointF(14, self.height() / 2), 8.5, self._t)
 
 
 # ======================================================================================
@@ -825,6 +858,7 @@ class ChatCanvas(QWidget):
         self._cur = None
         self._thinking = None
         self._running_tools = []
+        self._preview = {}
         self._sel = None
         self._press_msg = None
         self._press_pos = None
@@ -847,6 +881,7 @@ class ChatCanvas(QWidget):
         self.msgs = [Msg(k, t) for k, t in items]
         self._cur = self._thinking = None
         self._running_tools = []
+        self._preview = {}
         self._sel = None
         self._stick = True
         self.relayout()
@@ -887,18 +922,41 @@ class ChatCanvas(QWidget):
             self._thinking = None
             self.relayout()
 
+    def reason(self, text):
+        self.show_thinking()
+        self._thinking.text = text
+        self.update()
+
+    def preview_tool(self, key, text):
+        m = self._preview.get(key)
+        if m is None:
+            self.hide_thinking()
+            m = self._preview[key] = self.add_message("tool", text)
+            m.running = True
+        else:
+            m.set_text(text)
+            self.relayout()
+
+    def _drop_previews(self):
+        self.msgs = [m for m in self.msgs if m not in self._preview.values()]
+        self._preview = {}
+
     def add_tools(self, names):
         self.hide_thinking()
+        self._drop_previews()
         for n in names:
             m = self.add_message("tool", n)
             m.running = True
             self._running_tools.append(m)
 
-    def finish_tools(self):
-        for m in self._running_tools:
+    def finish_tools(self, results=()):
+        for m, result in zip(self._running_tools, results):
+            if result:
+                m.set_text(f"{m.text}\n\u2192 {result}")
+        for m in self._running_tools + list(self._preview.values()):
             m.running = False
         self._running_tools = []
-        self.update()
+        self.relayout()
 
     def finish_all(self):
         self.hide_thinking()
@@ -935,7 +993,7 @@ class ChatCanvas(QWidget):
         m.key = key
         m.pix = None
         if m.kind == "thinking":
-            m.tw, m.th, m.bw, m.bh = 0, 0, 176, 34
+            m.tw, m.th, m.bw, m.bh = 0, 0, avail, 32
             return
         padx, pt, pb = PADS[m.kind]
         frac = 0.86 if m.kind == "user" else 0.97
@@ -1066,12 +1124,14 @@ class ChatCanvas(QWidget):
                 p.setBrush(c)
                 p.drawEllipse(QPointF(rect.x() + 20 + i * 12, rect.center().y()), 3 + ph * 1.4, 3 + ph * 1.4)
             f = QFont(self.font())
-            f.setPointSizeF(9.6)
+            f.setPointSizeF(9.4)
             p.setFont(f)
             p.setPen(P.dim_c)
-            p.drawText(QRectF(rect.x() + 60, rect.y(), rect.width() - 66, rect.height()),
+            room = int(rect.width() - 70)
+            line = m.text or f"Thinking\u2026 {time.monotonic() - m.t0:.1f}s"
+            p.drawText(QRectF(rect.x() + 58, rect.y(), room, rect.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                       f"Thinking\u2026 {time.monotonic() - m.t0:.1f}s")
+                       QFontMetrics(f).elidedText(line, Qt.TextElideMode.ElideLeft, room))
             return
 
         padx, pt, _ = PADS[k]
@@ -1275,41 +1335,406 @@ class GlassWindow(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        M, R = self.MARGIN, self.RADIUS
-        body = QRectF(self.rect()).adjusted(M, M, -M, -M)
-        p.setPen(Qt.PenStyle.NoPen)
-        for k in range(M):
-            p.setBrush(QColor(0, 0, 0, 7))
-            p.drawRoundedRect(body.adjusted(-k, -k + 2, k, k + 2), R + k, R + k)
-        path = QPainterPath()
-        path.addRoundedRect(body, R, R)
-        p.save()
-        p.setClipPath(path)
-        paint_backdrop(p, body, self._t)
-        top = QLinearGradient(body.topLeft(), QPointF(body.left(), body.top() + body.height() * 0.28))
-        top.setColorAt(0, QColor(255, 255, 255, 34 if P.dark else 80))
-        top.setColorAt(1, QColor(255, 255, 255, 0))
-        p.fillRect(QRectF(body.left(), body.top(), body.width(), body.height() * 0.28), QBrush(top))
-        p.restore()
-        glass_rim(p, body, R, 1.4)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = min(r.height() / 2, 34)
+        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        p.setBrush(QColor("#000000"))
+        p.drawRoundedRect(r, radius, radius)
 
 
 # ======================================================================================
 #  THE APP
 # ======================================================================================
-C_READY, C_PENDING, C_INFO, C_THINK, C_WORK, C_TOOL = "#34D399", "#FBBF24", "#60A5FA", "#FB923C", "#FF6B81", "#A78BFA"
+C_READY, C_PENDING, C_INFO, C_THINK, C_WORK, C_TOOL = "#34D399", "#FBBF24", "#60A5FA", "#FB923C", "#FF6B81", "#FFFFFF"
+
+
+def _tail(text, n=400):
+    return re.sub(r"\s+", " ", text[-n:]).strip()
 
 
 class Bridge(QObject):
     event = Signal(str, object)
 
 
+def _time_text(seconds):
+    seconds = max(0, int(seconds))
+    hours, rest = divmod(seconds, 3600)
+    text = f"{rest // 60:02d}:{rest % 60:02d}"
+    return f"{hours}:{text}" if hours else text
+
+
+def play_ding():
+    """Two soft bell strikes, synthesised so no sound file has to ship with the app."""
+    if sys.platform != "win32":
+        QApplication.beep()
+        return
+    try:
+        import winsound
+
+        path = os.path.join(tempfile.gettempdir(), "infinity-ding.wav")
+        rate, frames = 44100, bytearray()
+        for i in range(int(rate * 1.6)):
+            t, value = i / rate, 0.0
+            for start, freq in ((0.0, 1318.5), (0.28, 1046.5)):
+                u = t - start
+                if u >= 0:
+                    ring = math.sin(math.tau * freq * u) + 0.35 * math.sin(math.tau * freq * 2.76 * u)
+                    value += ring * math.exp(-4.0 * u) * min(1.0, u / 0.004)
+            frames += int(max(-1.0, min(1.0, value * 0.35)) * 32767).to_bytes(2, "little", signed=True)
+        with wave.open(path, "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(rate)
+            f.writeframes(bytes(frames))
+        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+    except (ImportError, OSError, RuntimeError):
+        QApplication.beep()
+
+
+def _clock_12h(now=None):
+    """('9:05', 'PM'), independent of the system locale."""
+    now = now or time.localtime()
+    return f"{now.tm_hour % 12 or 12}:{now.tm_min:02d}", "AM" if now.tm_hour < 12 else "PM"
+
+
+class StandbyPage(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.addStretch(1)
+        self.clock = QLabel()
+        self.clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.clock.setStyleSheet("font-size: 38pt; font-weight: 600;")
+        self.date = QLabel()
+        self.date.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.date.setStyleSheet("font-size: 11pt;")
+        layout.addWidget(self.clock)
+        layout.addWidget(self.date)
+        layout.addStretch(1)
+        self.tick()
+
+    def tick(self):
+        now = time.localtime()
+        clock, half = _clock_12h(now)
+        self.clock.setText(f'{clock}<span style="font-size:17pt;"> {half}</span>')
+        self.date.setText(time.strftime("%A, %B %d", now))
+
+
+class WeatherPage(QWidget):
+    refresh_requested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.addStretch(1)
+        self.city = QLabel("Weather")
+        self.city.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.city.setStyleSheet("font-size: 15pt; font-weight: 600;")
+        self.conditions = QLabel("Configure a city in Settings to get current weather.")
+        self.conditions.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.conditions.setWordWrap(True)
+        self.refresh = QPushButton("Refresh weather")
+        self.refresh.setMinimumHeight(36)
+        self.refresh.clicked.connect(self.refresh_requested.emit)
+        layout.addWidget(self.city)
+        layout.addWidget(self.conditions)
+        layout.addSpacing(8)
+        layout.addWidget(self.refresh, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addStretch(1)
+
+    def set_loading(self, city):
+        self.city.setText(city)
+        self.conditions.setText("Getting current weather\u2026")
+        self.refresh.setEnabled(False)
+
+    def set_result(self, city, text):
+        self.city.setText(city)
+        self.conditions.setText(text)
+        self.refresh.setEnabled(True)
+
+    def set_error(self, message):
+        self.conditions.setText(message)
+        self.refresh.setEnabled(True)
+
+
+class TimerRing(QWidget):
+    """A dial of tick marks; the lit arc is the time still left."""
+
+    TICKS = 120
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(220, 220)
+        self.text, self.caption, self.fraction = "05:00", "", 1.0
+
+    def setText(self, text):
+        self.text = text
+        self.update()
+
+    def set_state(self, fraction, caption):
+        self.fraction, self.caption = max(0.0, min(1.0, fraction)), caption
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        side = min(self.width(), self.height()) - 4
+        mid = QPointF(self.width() / 2, self.height() / 2)
+        outer, inner = side / 2, side / 2 - side * 0.065
+        lit = self.fraction * self.TICKS
+        for i in range(self.TICKS):
+            a = math.tau * i / self.TICKS - math.pi / 2
+            # the leading tick fades out, so the sweep looks continuous
+            level = max(0.0, min(1.0, lit - i))
+            col = QColor(255, 255, 255, int(40 + 215 * level))
+            p.setPen(QPen(col, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            v = QPointF(math.cos(a), math.sin(a))
+            p.drawLine(mid + v * inner, mid + v * outer)
+        f = QFont(self.font())
+        f.setPixelSize(int(side * (0.15 if ":" not in self.text else 0.21 if len(self.text) <= 5 else 0.17)))
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        p.setPen(P.text_c)
+        p.drawText(QRectF(0, mid.y() - side * 0.17, self.width(), side * 0.34),
+                   Qt.AlignmentFlag.AlignCenter, self.text)
+        f.setPixelSize(int(side * 0.065))
+        f.setWeight(QFont.Weight.Normal)
+        p.setFont(f)
+        p.setPen(P.dim_c)
+        p.drawText(QRectF(0, mid.y() + side * 0.14, self.width(), side * 0.12),
+                   Qt.AlignmentFlag.AlignCenter, self.caption)
+
+
+class TimerPage(QWidget):
+    finished = Signal()
+    ALERT_SECONDS = 5.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.duration = 300
+        self.remaining = 300.0
+        self.deadline = 0.0
+        self.timer = QTimer(self)
+        self.timer.setInterval(50)
+        self.timer.timeout.connect(self.tick)
+        self.total = 300.0
+        self.alert_until = 0.0
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(8)
+        self.display = TimerRing()
+
+        def row(*items):
+            line = QHBoxLayout()
+            line.setSpacing(8)
+            for text, slot in items:
+                button = QPushButton(text)
+                button.setMinimumHeight(34)
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.clicked.connect(slot)
+                line.addWidget(button, 1)
+            return line
+
+        fields = QHBoxLayout()
+        fields.setSpacing(6)
+        fields.addStretch(1)
+        self.fields = []
+        for unit, initial in (("h", "0"), ("m", "5"), ("s", "0")):
+            field = QLineEdit(initial)
+            field.setValidator(QIntValidator(0, 999, field))
+            field.setMaxLength(3)
+            field.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            field.setFixedSize(64, 34)
+            field.textEdited.connect(self._read_fields)
+            field.returnPressed.connect(self.toggle)
+            self.fields.append(field)
+            fields.addWidget(field)
+            fields.addWidget(QLabel(unit))
+            fields.addSpacing(4)
+        fields.addStretch(1)
+
+        controls = row(("\u22121 min", lambda: self.adjust(-60)), ("Start", self.toggle),
+                       ("Reset", self.reset), ("+1 min", lambda: self.adjust(60)))
+        self.action = controls.itemAt(1).widget()
+        layout.addWidget(self.display, 1)
+        layout.addLayout(fields)
+        layout.addLayout(controls)
+
+    def set_duration(self, seconds, sync=True):
+        self.duration = max(0, min(seconds, 24 * 3600 - 1))
+        if sync:
+            hours, rest = divmod(self.duration, 3600)
+            for field, value in zip(self.fields, (hours, rest // 60, rest % 60)):
+                field.setText(str(value))
+        self.reset()
+
+    def _read_fields(self, _=None):
+        hours, minutes, seconds = (int(f.text() or 0) for f in self.fields)
+        self.set_duration(hours * 3600 + minutes * 60 + seconds, sync=False)
+
+    def _lock_fields(self, locked):
+        for field in self.fields:
+            field.setEnabled(not locked)
+
+    def adjust(self, delta):
+        if self.timer.isActive():
+            self.deadline = max(time.monotonic(), self.deadline + delta)
+            self.total = max(1.0, self.total + delta, self.deadline - time.monotonic())
+            self.tick()
+        else:
+            self.set_duration(int(math.ceil(self.remaining or self.duration)) + delta)
+
+    def reset(self):
+        self.timer.stop()
+        self.alert_until = 0.0
+        self._lock_fields(False)
+        self.remaining = float(self.duration)
+        self.total = max(1.0, self.remaining)
+        self.display.setText(_time_text(self.duration))
+        self.display.set_state(1.0, "Ready" if self.duration else "Enter a time")
+        self.action.setText("Start")
+
+    def toggle(self):
+        if self.timer.isActive():
+            self.remaining = max(0.0, self.deadline - time.monotonic())
+            self.timer.stop()
+            self._lock_fields(False)
+            self.action.setText("Resume")
+            self.display.set_state(self.remaining / self.total, "Paused")
+            return
+        if self.remaining <= 0:
+            self.remaining = self.total = float(self.duration)
+        if self.remaining <= 0:
+            self.display.set_state(1.0, "Enter a time")
+            return
+        self.alert_until = 0.0
+        self._lock_fields(True)
+        if self.window().focusWidget() in self.fields:
+            self.window().focusWidget().clearFocus()
+        self.deadline = time.monotonic() + self.remaining
+        self.timer.start()
+        self.action.setText("Pause")
+        self.tick()
+
+    def tick(self):
+        self.remaining = max(0.0, self.deadline - time.monotonic())
+        self.display.setText(_time_text(math.ceil(self.remaining)))
+        clock, half = _clock_12h(time.localtime(time.time() + self.remaining))
+        self.display.set_state(self.remaining / self.total, f"Ends {clock} {half}")
+        if self.remaining <= 0:
+            self.timer.stop()
+            self.action.setText("Start")
+            self.display.setText("Time\u2019s up")
+            self.display.set_state(0.0, "")
+            self._lock_fields(False)
+            play_ding()
+            self.alert_until = time.monotonic() + self.ALERT_SECONDS
+            self.finished.emit()
+
+
+class StopwatchPage(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.addStretch(1)
+        self.display = QLabel("00:00.0")
+        self.display.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.display.setStyleSheet("font-size: 38pt; font-weight: 600;")
+        buttons = QHBoxLayout()
+        self.action = QPushButton("Start")
+        self.reset = QPushButton("Reset")
+        self.action.setMinimumHeight(38)
+        self.reset.setMinimumHeight(38)
+        self.action.clicked.connect(self.toggle)
+        self.reset.clicked.connect(self.reset_watch)
+        buttons.addStretch(1)
+        buttons.addWidget(self.action)
+        buttons.addWidget(self.reset)
+        buttons.addStretch(1)
+        self.timer = QTimer(self)
+        self.timer.setInterval(100)
+        self.timer.timeout.connect(self.tick)
+        self.started_at = 0.0
+        self.elapsed = 0.0
+        layout.addWidget(self.display)
+        layout.addLayout(buttons)
+        layout.addStretch(1)
+
+    def toggle(self):
+        if self.timer.isActive():
+            self.elapsed += time.monotonic() - self.started_at
+            self.timer.stop()
+            self.action.setText("Resume")
+        else:
+            self.started_at = time.monotonic()
+            self.timer.start()
+            self.action.setText("Pause")
+        self.tick()
+
+    def reset_watch(self):
+        self.timer.stop()
+        self.elapsed = 0.0
+        self.action.setText("Start")
+        self.tick()
+
+    def tick(self):
+        value = self.elapsed
+        if self.timer.isActive():
+            value += time.monotonic() - self.started_at
+        whole = int(value)
+        self.display.setText(f"{whole // 60:02d}:{whole % 60:02d}.{int(value * 10) % 10}")
+
+
+class MediaPage(QWidget):
+    media_action = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.addStretch(1)
+        heading = QLabel("System media")
+        heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        heading.setStyleSheet("font-size: 15pt; font-weight: 600;")
+        controls = QHBoxLayout()
+        for label, action in (("Previous", "previous"), ("Play / Pause", "play_pause"), ("Next", "next")):
+            button = QPushButton(label)
+            button.setMinimumHeight(42)
+            button.clicked.connect(lambda checked=False, value=action: self.media_action.emit(value))
+            controls.addWidget(button)
+        layout.addWidget(heading)
+        layout.addSpacing(10)
+        layout.addLayout(controls)
+        layout.addStretch(1)
+
+
 class ChatBoxApp(GlassWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Infinity AI")
-        self.setMinimumSize(340, 340)
-        self.resize(480, 640)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.Window
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self._island_width, self._island_height = 132, 34
+        self._dwell = self._suppress_hover = None
+        self._dialog_open = False
+        self._sheet_width, self._sheet_height = 140, 6
+        self.setMinimumSize(self._island_width, self._sheet_height)
+        self._sizes = ((360, 170), (360, 196), (360, 420), (360, 160), (360, 184), (460, 460))
+        self._presentation = "island"
+        self._mode_index = 0
+        self._is_tall = False
+        self._leave_at = None
+        self._weather_loading_city = None
+        self._weather_cache = {}
+        self.resize(self._island_width, self._island_height)
         self.setAcceptDrops(True)
 
         self.bridge = Bridge()
@@ -1325,18 +1750,48 @@ class ChatBoxApp(GlassWindow):
         self._stop_event = threading.Event()
         self._t0 = None
         self._phase, self._phase_color = "Prompt Processing\u2026", C_PENDING
-        self._opacity_levels, self._opacity_i = (1.0, 0.9, 0.8, 0.7), 0
-
-        lay = QVBoxLayout(self)
-        m = self.MARGIN + 14
-        lay.setContentsMargins(m, m, m, m - 2)
-        lay.setSpacing(10)
-
-        self.titlebar = TitleBar(self)
+        self.panel = QWidget(self)
+        self.panel.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.panel_effect = QGraphicsOpacityEffect(self.panel)
+        self.panel_effect.setOpacity(0.0)
+        self.panel.setGraphicsEffect(self.panel_effect)
+        panel_layout = QVBoxLayout(self.panel)
+        panel_layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        panel_layout.setContentsMargins(14, 10, 14, 12)
+        panel_layout.setSpacing(6)
+        self.titlebar = TitleBar(self.panel)
+        self.mode_stack = QStackedWidget(self.panel)
+        self.btn_tall = self.titlebar.btn_tall
+        self.btn_tall.clicked.connect(self._toggle_tall)
+        self.standby_page = StandbyPage()
+        self.weather_page = WeatherPage()
+        self.timer_page = TimerPage()
+        self.media_page = MediaPage()
+        self.stopwatch_page = StopwatchPage()
+        self.chat_page = QWidget()
+        chat_layout = QVBoxLayout(self.chat_page)
+        chat_layout.setContentsMargins(0, 0, 0, 0)
+        chat_layout.setSpacing(6)
         self.canvas = ChatCanvas(self)
         self.chip = AttachChip(self)
         self.input = InputBar(self)
         self.status = StatusLine(self)
+        chat_layout.addWidget(self.canvas, 1)
+        chat_layout.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
+        chat_layout.addWidget(self.input)
+        chat_layout.addWidget(self.status)
+        self.pages = (
+            self.standby_page,
+            self.weather_page,
+            self.timer_page,
+            self.media_page,
+            self.stopwatch_page,
+            self.chat_page,
+        )
+        for page in self.pages:
+            self.mode_stack.addWidget(page)
+        panel_layout.addWidget(self.titlebar)
+        panel_layout.addWidget(self.mode_stack, 1)
         self._audio_input = QAudioInput()
         self._audio_capture = QMediaCaptureSession(self)
         self._audio_capture.setAudioInput(self._audio_input)
@@ -1347,32 +1802,73 @@ class ChatBoxApp(GlassWindow):
         self._audio_recorder.setMediaFormat(self._voice_format)
         self._audio_recorder.recorderStateChanged.connect(self._on_voice_recorder_state_changed)
         self._audio_recorder.errorOccurred.connect(self._on_voice_recorder_error)
-        lay.addWidget(self.titlebar)
-        lay.addWidget(self.canvas, 1)
-        lay.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
-        lay.addWidget(self.input)
-        lay.addWidget(self.status)
         self.canvas.forward_to = self.input.edit
 
         tb = self.titlebar
+        tb.btn_prev.clicked.connect(lambda: self._set_mode(self._mode_index - 1))
+        tb.btn_next.clicked.connect(lambda: self._set_mode(self._mode_index + 1))
         tb.btn_new.clicked.connect(self._new_chat)
-        tb.btn_theme.clicked.connect(self._toggle_theme)
         tb.btn_settings.clicked.connect(self._open_settings)
+        tb.btn_pin.setChecked(True)
         tb.btn_pin.toggled.connect(self._toggle_topmost)
-        tb.btn_opacity.clicked.connect(self._cycle_opacity)
-        tb.btn_min.clicked.connect(self.showMinimized)
+        tb.btn_min.clicked.connect(self._collapse)
         tb.btn_close.clicked.connect(self.close)
-        self.input.send.clicked.connect(self._send)
+        self.input.send.clicked.connect(lambda: self._stop_generation() if self._busy else self._send())
         self.input.edit.submit.connect(self._send)
         self.input.voice.clicked.connect(self._toggle_voice_recording)
         self.input.attach.clicked.connect(self._pick_images)
         self.chip.removed.connect(lambda: self._start(["/remove_imgs"]))
+        self._back_to_sheet = False
+        self.timer_page.finished.connect(self._show_timer_alert)
+        self.weather_page.refresh_requested.connect(lambda: self._load_weather(force=True))
+        self.media_page.media_action.connect(self._send_media_key)
 
+        self._motion = QParallelAnimationGroup(self)
+        self._geometry_animation = QPropertyAnimation(self, b"geometry", self)
+        self._geometry_animation.setDuration(420)
+        spring = QEasingCurve(QEasingCurve.Type.OutBack)
+        spring.setOvershoot(0.8)
+        self._geometry_animation.setEasingCurve(spring)
+        self._opacity_animation = QPropertyAnimation(self.panel_effect, b"opacity", self)
+        self._opacity_animation.setDuration(220)
+        self._opacity_animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._motion.addAnimation(self._geometry_animation)
+        self._motion.addAnimation(self._opacity_animation)
+        self._motion.finished.connect(self._finish_presentation_transition)
+
+        self._set_mode(0)
         self._reload()
-        self.input.edit.setFocus()
+        screen_rect = self._selected_screen_rect()
+        self._apply_target_screen()
+        self.setGeometry(
+            screen_rect.x() + (screen_rect.width() - self._island_width) // 2,
+            screen_rect.y() + 6,
+            self._island_width,
+            self._island_height,
+        )
+        self.panel.hide()
+        self._standby_timer = QTimer(self)
+        self._standby_timer.timeout.connect(self.standby_page.tick)
+        self._standby_timer.start(1000)
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
         self._anim.start(50)
+        self._pointer_timer = QTimer(self)
+        self._pointer_timer.timeout.connect(self._check_hover)
+        self._pointer_timer.start(80)
+
+    def _edges_at(self, pos):
+        return None, None
+
+    def minimumSizeHint(self):
+        return QSize(self._island_width, self._sheet_height)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._apply_target_screen()
+        target = self._geometry_for(self._presentation)
+        if self.geometry() != target:
+            self.setGeometry(target)
 
     # ---------------- animation / status ----------------
     def _tick(self):
@@ -1386,33 +1882,375 @@ class ChatBoxApp(GlassWindow):
             self.status.set_state(f"{self._phase} {elapsed:.1f}s", self._phase_color, True, self._t)
         else:
             self.status._t = self._t
-        self.update()
+        if self._presentation != "expanded":
+            self.update()
+        else:
+            self.titlebar.update()
+            self.canvas.update()
 
     def _set_phase(self, phase, color):
         self._phase, self._phase_color = phase, color
 
     # ---------------- window controls ----------------
-    def _toggle_theme(self):
-        set_theme(not P.dark)
-        self.input.edit.restyle()
-        self.canvas.relayout()
+    def _selected_screen_rect(self, refresh=False):
+        if not refresh and hasattr(self, "_screen_rect"):
+            return self._screen_rect
+        screens = QGuiApplication.screens()
+        if not screens:
+            raise RuntimeError("Infinity GUI cannot start because no display is available.")
+        config = utils.load_config()
+        try:
+            monitor_number = int(config.get("primary_monitor", 1))
+        except (TypeError, ValueError):
+            monitor_number = 0
+
+        target_bounds = None
+        try:
+            target_bounds = utils.windows_display_bounds(monitor_number)
+        except ValueError as err:
+            utils.log(line=f"{err} Using the primary display.", level="WARNING")
+
+        if target_bounds is not None:
+            target = QRect(*target_bounds)
+            best_screen, best_overlap = None, 0
+            for screen in screens:
+                overlap = screen.geometry().intersected(target)
+                area = max(0, overlap.width()) * max(0, overlap.height())
+                if area > best_overlap:
+                    best_screen, best_overlap = screen, area
+            if best_screen is not None:
+                self._target_qscreen = best_screen
+                self._screen_rect = best_screen.geometry()
+                return self._screen_rect
+            utils.log(
+                line=f"Could not match configured primary_monitor {monitor_number} to a Qt display; using the primary display.",
+                level="WARNING",
+            )
+        elif os.name != "nt":
+            selected_monitor = None
+            try:
+                with mss.MSS() as capture:
+                    monitors = capture.monitors
+                    if 1 <= monitor_number < len(monitors):
+                        selected_monitor = monitors[monitor_number]
+                    else:
+                        utils.log(
+                            line=f"Configured primary_monitor {monitor_number!r} is unavailable; expected a monitor number from 1 to {len(monitors) - 1}.",
+                            level="WARNING",
+                        )
+            except (OSError, mss.exception.ScreenShotError) as err:
+                utils.log(line=f"Could not enumerate monitors through MSS: {err}", level="WARNING")
+
+            if selected_monitor is not None:
+                target = QRectF(
+                    selected_monitor["left"],
+                    selected_monitor["top"],
+                    selected_monitor["width"],
+                    selected_monitor["height"],
+                ).toRect()
+                best_screen, best_overlap = None, 0
+                for screen in screens:
+                    logical = screen.geometry()
+                    ratio = screen.devicePixelRatio()
+                    physical = QRectF(
+                        logical.x() * ratio,
+                        logical.y() * ratio,
+                        logical.width() * ratio,
+                        logical.height() * ratio,
+                    ).toRect()
+                    overlap = physical.intersected(target)
+                    area = max(0, overlap.width()) * max(0, overlap.height())
+                    if area > best_overlap:
+                        best_screen, best_overlap = screen, area
+                if best_screen is not None:
+                    self._target_qscreen = best_screen
+                    self._screen_rect = best_screen.geometry()
+                    return self._screen_rect
+                utils.log(
+                    line=f"Could not match configured primary_monitor {monitor_number} to a Qt display; using the primary display.",
+                    level="WARNING",
+                )
+        primary = QGuiApplication.primaryScreen()
+        self._target_qscreen = primary or screens[0]
+        self._screen_rect = self._target_qscreen.geometry()
+        return self._screen_rect
+
+    def _apply_target_screen(self):
+        screen = getattr(self, "_target_qscreen", None)
+        if screen is None:
+            return
+        if self.windowHandle() is None:
+            self.winId()
+        handle = self.windowHandle()
+        if handle is not None and handle.screen() != screen:
+            handle.setScreen(screen)
+
+    def _show_timer_alert(self):
+        if self._presentation == "expanded":
+            return  # the dial already says so
+        # a minimized tab pops out for the alert, then tucks itself away again
+        self._back_to_sheet = self._presentation == "sheet"
+        self._transition("island")
+
+    def _activity(self):
+        """(label, right-hand value, pill width, colour) for the collapsed island."""
+        if self._voice_recording:
+            return "Recording", "", 220, C_WORK
+        if time.monotonic() < self.timer_page.alert_until:
+            return "Timer", "Time\u2019s up", 240, C_PENDING
+        if self._busy:
+            elapsed = f"{time.monotonic() - (self._t0 or time.monotonic()):.0f}s"
+            label = "Calling Tools\u2026" if self._phase_color == C_TOOL else self._phase
+            return label, elapsed, 260, self._phase_color
+        if self.timer_page.timer.isActive():
+            return "Timer", _time_text(math.ceil(self.timer_page.remaining)), 220, C_PENDING
+        if self.stopwatch_page.timer.isActive():
+            return "Stopwatch", self.stopwatch_page.display.text(), 230, C_INFO
+        return "", " ".join(_clock_12h()), self._island_width, C_READY
+
+    def _panel_size(self):
+        width, height = self._sizes[self._mode_index]
+        limit = self._selected_screen_rect().height() - 40
+        if self._is_tall and self._mode_index == 5:
+            height = int(limit * 0.75)
+        return width, min(height, limit)
+
+    def _geometry_for(self, presentation):
+        screen = self._selected_screen_rect()
+        if presentation == "sheet":
+            x = screen.x() + (screen.width() - self._sheet_width) // 2
+            return QRect(x, screen.y(), self._sheet_width, self._sheet_height)
+        if presentation == "island":
+            width, height = self._activity()[2], self._island_height
+        else:
+            width, height = self._panel_size()
+        return QRect(screen.x() + (screen.width() - width) // 2, screen.y() + 6, width, height)
+
+    def _place_panel(self):
+        # the panel keeps its final size while the island morphs around it, so nothing reflows
+        width, height = self._panel_size()
+        self.panel.setGeometry((self.width() - width) // 2, 0, width, height)
+
+    def resizeEvent(self, e):
+        self._place_panel()
+
+    def _transition(self, presentation):
+        self._motion.stop()
+        self._presentation = presentation
+        if presentation != "island":
+            self._back_to_sheet = False
+        if presentation == "expanded":
+            self._place_panel()
+            self.panel_effect.setEnabled(True)
+            self.panel.show()
+        else:
+            self.panel.hide()
+            self.panel_effect.setOpacity(0.0)
+        # no overshoot into the thin tab, or it would bounce off the bezel
+        curve = QEasingCurve(QEasingCurve.Type.OutCubic if presentation == "sheet" else QEasingCurve.Type.OutBack)
+        curve.setOvershoot(0.8)
+        self._geometry_animation.setEasingCurve(curve)
+        self._geometry_animation.setStartValue(self.geometry())
+        self._geometry_animation.setEndValue(self._geometry_for(presentation))
+        self._opacity_animation.setStartValue(self.panel_effect.opacity())
+        self._opacity_animation.setEndValue(1.0 if presentation == "expanded" else 0.0)
+        self._motion.start()
         self.update()
+
+    def _finish_presentation_transition(self):
+        # a live effect would nest painters and cost frames once fully opaque
+        self.panel_effect.setEnabled(self._presentation != "expanded")
+
+    def paintEvent(self, e):
+        if self._presentation == "sheet" and self.height() <= self._island_height:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            r = min(self.height(), 12)
+            p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+            p.setBrush(QColor("#000000"))
+            # top corners sit above the window, so the tab is flush with the bezel
+            p.drawRoundedRect(QRectF(0.5, -r, self.width() - 1, self.height() + r - 0.5), r, r)
+            return
+        super().paintEvent(e)
+        if self._presentation != "island":
+            return
+        label, value, _, color = self._activity()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        h = self.height()
+        paint_orb(p, QPointF(19, h / 2), 7.0, self._t)
+        f = QFont(self.font())
+        f.setPointSizeF(9.4)
+        p.setFont(f)
+        fm = QFontMetrics(f)
+        vw = fm.horizontalAdvance(value) + 2
+        p.setPen(P.text_c)
+        p.drawText(QRectF(self.width() - vw - 16, 0, vw, h), Qt.AlignmentFlag.AlignVCenter, value)
+        room = self.width() - vw - 62
+        if label and room > 20:
+            p.setPen(P.text_c)
+            p.drawText(QRectF(38, 0, room, h), Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(label, Qt.TextElideMode.ElideLeft, room))
+
+    def mousePressEvent(self, e):
+        if self._presentation != "expanded" and e.button() == Qt.MouseButton.LeftButton:
+            self._suppress_hover = False
+            self._transition("expanded")
+
+    def _collapse(self):
+        self._suppress_hover, self._leave_at = True, None
+        self._transition("sheet")
+
+    def _must_stay_open(self):
+        return bool(
+            QApplication.activeModalWidget() or QApplication.activePopupWidget() or self._dialog_open
+            or self._voice_recording
+            or (self.isActiveWindow() and self.input.edit.hasFocus() and self.input.edit.toPlainText())
+            or (self.isActiveWindow() and QApplication.focusWidget() in self.timer_page.fields)
+        )
+
+    def _check_hover(self):
+        if not self.isVisible() or self.isMinimized() or self._motion.state() == QParallelAnimationGroup.State.Running:
+            return
+        inside = self.geometry().adjusted(-6, -8, 6, 6).contains(QCursor.pos())
+        now = time.monotonic()
+        if self._presentation == "sheet":
+            # only the tab itself opens it, with no extra hover margin
+            inside = self.geometry().contains(QCursor.pos())
+        if self._back_to_sheet and now >= self.timer_page.alert_until:
+            self._transition("sheet")
+            return
+        if self._presentation != "expanded":
+            if not inside:
+                self._dwell, self._suppress_hover = None, False
+                if self._presentation == "island" and self.width() != self._activity()[2]:
+                    self._transition("island")
+            elif not self._suppress_hover:
+                self._dwell = self._dwell or now
+                if now - self._dwell >= 0.12:
+                    self._dwell = self._leave_at = None
+                    self._transition("expanded")
+        elif inside or self._must_stay_open():
+            self._leave_at = None
+        elif self._leave_at is None:
+            self._leave_at = now
+        elif now - self._leave_at >= 0.6:
+            self._leave_at = None
+            self._transition("island")
+
+    def _set_mode(self, index):
+        index %= len(self.pages)
+        self._mode_index = index
+        for i, page in enumerate(self.pages):
+            policy = page.sizePolicy().Policy.Preferred if i == index else page.sizePolicy().Policy.Ignored
+            page.setSizePolicy(policy, policy)
+        self.mode_stack.setCurrentIndex(index)
+        self.titlebar.set_mode(("Standby", "Weather", "Timer", "Media", "Stopwatch", "Chat")[index])
+        self.titlebar.btn_new.setVisible(index == 5)
+        self.btn_tall.setVisible(index == 5)
+        if self._presentation == "expanded":
+            self._transition("expanded")
+        if index == 1:
+            self._load_weather()
+        elif index == 5:
+            self.input.edit.setFocus()
+
+    def _toggle_tall(self):
+        self._is_tall = not self._is_tall
+        self.btn_tall.set_kind("collapse" if self._is_tall else "expand",
+                               "Shorter chat" if self._is_tall else "Taller chat")
+        self._transition("expanded")
 
     def _open_settings(self):
         if self._busy or self._voice_recording or self._voice_transcribing:
             return
         dialog = SettingsDialog(self)
-        dialog.exec()
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._selected_screen_rect(refresh=True)
+            self._apply_target_screen()
+            self._transition("expanded")
+            if self._mode_index == 1:
+                self._load_weather()
 
     def _toggle_topmost(self, on):
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, bool(on))
         self.show()
 
-    def _cycle_opacity(self):
-        self._opacity_i = (self._opacity_i + 1) % len(self._opacity_levels)
-        v = self._opacity_levels[self._opacity_i]
-        self.setWindowOpacity(v)
-        self.titlebar.btn_opacity.setToolTip(f"Window opacity: {int(v * 100)}%")
+    def _send_media_key(self, action):
+        if sys.platform != "win32":
+            QMessageBox.warning(self, "Media Control Unavailable", "System media keys are supported on Windows only.")
+            return
+        import ctypes
+
+        key_codes = {"previous": 0xB1, "play_pause": 0xB3, "next": 0xB0}
+        key_code = key_codes.get(action)
+        if key_code is None:
+            return
+        try:
+            ctypes.windll.user32.keybd_event(key_code, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(key_code, 0, 0x0002, 0)
+        except (AttributeError, OSError) as err:
+            QMessageBox.warning(self, "Media Control Failed", f"Could not send the system media key:\n{err}")
+
+    def _load_weather(self, force=False):
+        city = str(utils.load_config().get("weather_city", "")).strip()
+        if not city:
+            self.weather_page.city.setText("Weather")
+            self.weather_page.set_error("Set a Weather City in Settings.")
+            return
+        city_key = city.casefold()
+        cached = self._weather_cache.get(city_key)
+        if not force and cached and time.monotonic() - cached[0] < 600:
+            self.weather_page.set_result(cached[1], cached[2])
+            return
+        if self._weather_loading_city == city_key:
+            return
+        self._weather_loading_city = city_key
+        self.weather_page.set_loading(city)
+        threading.Thread(target=self._weather_worker, args=(city, city_key), daemon=True).start()
+
+    def _weather_worker(self, city, city_key=None):
+        city_key = city_key or city.casefold()
+        try:
+            geocoding = requests.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={"name": city, "count": 1, "language": "en", "format": "json"},
+                timeout=5,
+            )
+            geocoding.raise_for_status()
+            locations = geocoding.json().get("results") or []
+            if not locations:
+                self.bridge.event.emit(
+                    "weather_done",
+                    {"requested_city": city_key, "city": city, "error": f"No location found for {city}."},
+                )
+                return
+            location = locations[0]
+            weather = requests.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": location["latitude"],
+                    "longitude": location["longitude"],
+                    "current_weather": "true",
+                },
+                timeout=5,
+            )
+            weather.raise_for_status()
+            current = weather.json()["current_weather"]
+            detail = (
+                f"{current['temperature']} °C\n"
+                f"Wind {current['windspeed']} km/h"
+            )
+            place = location.get("name", city)
+            self.bridge.event.emit(
+                "weather_done",
+                {"requested_city": city_key, "city": place, "detail": detail},
+            )
+        except (requests.RequestException, ValueError, KeyError, TypeError) as err:
+            self.bridge.event.emit(
+                "weather_done",
+                {"requested_city": city_key, "city": city, "error": f"Weather request failed: {err}"},
+            )
 
     # ---------------- drag & drop / attach ----------------
     def dragEnterEvent(self, e):
@@ -1430,8 +2268,10 @@ class ChatBoxApp(GlassWindow):
     def _pick_images(self):
         if self._busy or self._voice_recording or self._voice_transcribing:
             return
+        self._dialog_open = True
         files, _ = QFileDialog.getOpenFileNames(
             self, "Attach images", "", "Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;All files (*)")
+        self._dialog_open = False
         if files:
             self._start([f'/image "{p}"' for p in files])
 
@@ -1455,6 +2295,7 @@ class ChatBoxApp(GlassWindow):
         else:
             content = prompt
         history.history.append({"role": "user", "content": content})
+        history.run_tool_turns = 0
         backend.msg = ""
 
     # ---------------- sending ----------------
@@ -1462,8 +2303,6 @@ class ChatBoxApp(GlassWindow):
         if self._voice_recording or self._voice_transcribing:
             return
         if self._busy:
-            if self._generating:
-                self._stop_generation()
             return
         prompt = self.input.edit.toPlainText().strip()
         if not prompt:
@@ -1480,12 +2319,12 @@ class ChatBoxApp(GlassWindow):
         answer = QMessageBox.question(
             self,
             "New chat",
-            "Start a new chat? This erases the current conversation context.",
+            "Start a separate chat? Your current conversation will remain saved.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer == QMessageBox.StandardButton.Yes:
-            self._start(["/del"], silent_command=True)
+            self._start(["/new_session New chat"], silent_command=True)
 
     def _toggle_voice_recording(self):
         if self._busy or self._voice_transcribing:
@@ -1607,7 +2446,7 @@ class ChatBoxApp(GlassWindow):
         if not self._busy:
             self.input.voice.setEnabled(True)
             self.input.attach.setEnabled(True)
-            self.input.send.setEnabled(bool(self.input.edit.toPlainText().strip()))
+            self.input.send.setEnabled(True)
             self.status.set_state("Ready", C_READY, False, self._t)
 
     def _show_voice_error(self, message):
@@ -1619,7 +2458,7 @@ class ChatBoxApp(GlassWindow):
         if not self._busy:
             self.input.voice.setEnabled(True)
             self.input.attach.setEnabled(True)
-            self.input.send.setEnabled(bool(self.input.edit.toPlainText().strip()))
+            self.input.send.setEnabled(True)
             self.status.set_state("Ready", C_READY, False, self._t)
         self.canvas.add_message("error", message)
 
@@ -1656,7 +2495,7 @@ class ChatBoxApp(GlassWindow):
 
     # ---------------- worker thread (backend) ----------------
     def _stop_generation(self):
-        if not self._busy or not self._generating:
+        if not self._busy:
             return
         self._stop_event.set()
         self._generating = False
@@ -1669,7 +2508,20 @@ class ChatBoxApp(GlassWindow):
             for prompt in prompts:
                 if stop_event.is_set():
                     break
-                self._process_prompt(prompt, stop_event)
+                payload = {"session_id": history.session_id, "prompt": prompt}
+                backend.run_lifecycle_hooks("before_run", payload)
+                try:
+                    self._process_prompt(prompt, stop_event)
+                except Exception:
+                    try:
+                        backend.run_lifecycle_hooks("after_run", payload)
+                    except Exception as hook_error:
+                        utils.log(
+                            f"After-run hook failed: {type(hook_error).__name__}: {hook_error}",
+                            level="ERROR",
+                        )
+                    raise
+                backend.run_lifecycle_hooks("after_run", payload)
         except Exception as err:
             emit("error", str(err) or type(err).__name__)
         finally:
@@ -1677,6 +2529,20 @@ class ChatBoxApp(GlassWindow):
 
     def _process_prompt(self, prompt, stop_event):
         emit = self.bridge.event.emit
+        def request_permission(name, args):
+            response_ready = threading.Event()
+            response = {"approved": False}
+
+            def complete(approved):
+                response["approved"] = bool(approved)
+                response_ready.set()
+
+            emit("permission_required", {"name": name, "args": args, "complete": complete})
+            while not response_ready.wait(0.1):
+                if stop_event.is_set():
+                    return False
+            return response["approved"]
+
         if prompt.startswith("/"):
             emit("command_processing", None)
             feedback = run_command(_norm_cmd(prompt.strip()))
@@ -1688,7 +2554,7 @@ class ChatBoxApp(GlassWindow):
             emit("redraw", None)
 
         emit("prompt_processing", None)
-        utils.save_history(history.history)
+        utils.save_history(history.history, history.session_id)
 
         errors = 0
         while True:
@@ -1697,7 +2563,7 @@ class ChatBoxApp(GlassWindow):
             tool_dict, visible = None, False
             thinking_sent = tool_sent = False
             last = sent = ""
-            last_emit = 0.0
+            last_emit = thought_at = 0.0
             emit("reply_start", None)
             emit("prompt_processing", None)
             stream = generate()
@@ -1714,6 +2580,13 @@ class ChatBoxApp(GlassWindow):
                 if update.get("tool_call") and not tool_sent:
                     emit("tool_call", None)
                     tool_sent = True
+                thought = update.get("reasoning")
+                if thought and time.monotonic() - thought_at >= 0.05:
+                    emit("reasoning", _tail(thought))
+                    thought_at = time.monotonic()
+                if update.get("tool_preview"):
+                    key, tool_name, args = update["tool_preview"]
+                    emit("tool_delta", (key, f"{tool_name}({_short(args)})"))
                 content = update.get("content") or ""
                 if content and content != last:
                     last, visible = content, True
@@ -1736,7 +2609,7 @@ class ChatBoxApp(GlassWindow):
                 if last and not stream_completed:
                     history.history.append({"role": "assistant", "content": last})
                 history.user_turn = True
-                utils.save_history(history.history)
+                utils.save_history(history.history, history.session_id)
                 return
 
             if not tool_dict:
@@ -1750,10 +2623,13 @@ class ChatBoxApp(GlassWindow):
             errors = 0
             names = [f"{v.get('name', '?')}({_short(v.get('arguments_str', ''))})" for v in tool_dict.values()]
             emit("tools_start", names)
-            execute_tools(tool_dict)
-            emit("tools_done", None)
+            execute_tools(tool_dict, permission_callback=request_permission)
+            outputs = {h.get("call_id"): content_text(h.get("output")) if isinstance(h.get("output"), list)
+                       else str(h.get("output")) for h in history.history[-60:]
+                       if h.get("type") == "function_call_output"}
+            emit("tools_done", [_short(outputs.get(k, ""), 70) for k in tool_dict])
 
-        utils.save_history(history.history)
+        utils.save_history(history.history, history.session_id)
 
     # ---------------- GUI-thread event handling ----------------
     def _on_event(self, name, value):
@@ -1778,13 +2654,30 @@ class ChatBoxApp(GlassWindow):
             c.hide_thinking()
             self._set_phase("Calling Tool\u2026", C_TOOL)
         elif name == "tools_start":
+            self._set_phase("Running tool\u2026", C_TOOL)
             c.add_tools(value)
         elif name == "tools_done":
-            c.finish_tools()
+            c.finish_tools(value)
+        elif name == "permission_required":
+            preview = json.dumps(value["args"], ensure_ascii=False, indent=2)
+            if len(preview) > 2400:
+                preview = preview[:2397] + "..."
+            answer = QMessageBox.question(
+                self,
+                "Confirm tool action",
+                f"Allow {value['name']} with these arguments?\n\n{preview}",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            value["complete"](answer == QMessageBox.StandardButton.Yes)
         elif name == "generation_done":
             self._generating = False
-            self.input.send.set_kind("send", "Send")
-            self.input.send.setEnabled(False)
+        elif name == "reasoning":
+            self._set_phase("Thinking\u2026", C_THINK)
+            c.reason(value)
+        elif name == "tool_delta":
+            self._set_phase("Calling Tool\u2026", C_TOOL)
+            c.preview_tool(*value)
         elif name == "error":
             c.hide_thinking()
             c.add_message("error", str(value))
@@ -1796,6 +2689,23 @@ class ChatBoxApp(GlassWindow):
                 c.add_message("assistant", value["text"])
         elif name == "voice_transcription_done":
             self._finish_voice_transcription(value)
+        elif name == "weather_done":
+            city_key = value.get("requested_city", "").casefold()
+            if self._weather_loading_city == city_key:
+                self._weather_loading_city = None
+            if not value.get("error"):
+                self._weather_cache[city_key] = (
+                    time.monotonic(),
+                    value["city"],
+                    value["detail"],
+                )
+            configured_city = str(utils.load_config().get("weather_city", "")).strip().casefold()
+            if configured_city != city_key:
+                return
+            if value.get("error"):
+                self.weather_page.set_error(value["error"])
+            else:
+                self.weather_page.set_result(value["city"], value["detail"])
         elif name == "done":
             c.finish_all()
             self._busy = False
@@ -1811,6 +2721,15 @@ class ChatBoxApp(GlassWindow):
             self.input.edit.setFocus()
 
 
+    def closeEvent(self, e):
+        self._stop_event.set()
+        if self._voice_path:
+            path, self._voice_path = self._voice_path, None
+            self._audio_recorder.stop()
+            self._remove_voice_file(path)
+        super().closeEvent(e)
+
+
 # ======================================================================================
 #  ENTRY POINT
 # ======================================================================================
@@ -1820,7 +2739,7 @@ if __name__ == "__main__":
     base.setFamilies(["Segoe UI Variable Text", "Segoe UI", "SF Pro Text", "Helvetica Neue", "Arial"])
     base.setPointSizeF(10.0)
     app.setFont(base)
-    set_theme(system_is_dark())
+    set_theme(True)
     window = ChatBoxApp()
     window.input.edit.restyle()
     window.show()
