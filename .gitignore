@@ -1,0 +1,15 @@
+.venv/
+venv/
+env/
+**/__pycache__/
+*.py[cod]
+
+/config.json
+/monitor-2.png
+/Experimental.ipynb
+/OpenAi Endpoint Server.bat.lnk
+
+/data/*
+!/data/Shortcuts.md
+
+/global_tools scratchpad.json
