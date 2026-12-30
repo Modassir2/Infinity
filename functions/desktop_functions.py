@@ -18,11 +18,10 @@ from langchain_core.documents import Document
 w = config.res_x
 h = config.res_y
 mon =  config.mon
-desktop_tools_instructions = """**YOU MUST ALWAYS START BY GENERATING STEPS BEFORE TAKING ANY ACTION.**
-1. Analyze the task completely
+desktop_tools_instructions = """Work Flow:
+1. Analyze the task completely.
 2. Generate a detailed step-by-step plan marked as "Step 1:", "Step 2:", etc.
-3. Present this plan to the user and WAIT for acknowledgment/confirmation before proceeding
-4. DO NOT execute any tool calls (left_click, type_text, etc.) until the user confirms the plan
+3. Present this plan to the user before proceeding.
 
 ## EXECUTION ORDER:
 Step Generation → User Confirmation → Execute Step 1 → Verify & Report → Execute Step 2 → ... Continue until complete
@@ -44,7 +43,7 @@ After the user acknowledges the plan:
 -. Do not submit forms, emails, payments, bookings - only fill in details and ask user to continue
 -. The `type_text` tool automatically brings the textbox to focus, no need to click first"""
 
-#HELPER FUNCTIONS
+#================HELPER FUNCTIONS================
 def get_screenshot(mon:int=mon):
     with mss.MSS() as screen:
         screen.shot(output="monitor-2.png", mon=mon)
@@ -56,7 +55,7 @@ def annonated_cursor(coords:list[int,int],image_url:str=None):
     if not image_url:
         image_url = get_screenshot()
     image_b64=image_url[22::]
-    x,y=coords
+    x,y=map(int,coords)
     #Decode base64 string to OpenCV image
     img_data = base64.b64decode(image_b64)
     nparr = np.frombuffer(img_data, np.uint8)
@@ -98,8 +97,8 @@ def focus_window(app_name):
             return True
     return False
 
-def load_BM25Retriever(index_path:str=r".\data\Shortcuts.md",n:int=4):
-    with open(index_path, "r") as f:
+def load_BM25Retriever(index_path:str,n:int=4):
+    with open(index_path, "r", encoding="utf-8") as f:
         raw_lines = f.readlines()
     saved_lines = [line for line in raw_lines if line.strip()]
     #print(saved_lines)
@@ -122,113 +121,88 @@ def generate_feedback(action: str,img_b64: str):
     If the action is compeleted successfuly then validate the action (for eg. You successfully opened xyz app.), no explanations required."""
     messages = [
         {"role":"system","content":sys_prompt},
-        {"role":"user","content":[{"type":"text","text":f"Action: {action}"},{"type":"image_url","image_url":{"url":img_b64}}]}
+        {"role":"user","content":[{"type":"input_text","text":f"Action: {action}"},{"type":"input_image","image_url":img_b64}]}
     ]
-    response = config.client.chat.completions.create(
+    response = config.client.responses.create(
         model=config.model,
-        messages=messages,
+        input=messages,
     )
-    return response.choices[0].message.content
+    return response.output_text
 
-#FUNCTIONS FOR MODEL
+#===============FUNCTIONS FOR MODEL=================
 def l_click(coordinates:list,reason:str,wait:int=3):
     try:
         x,y=coordinates
     except ValueError as e:
-        return [{'role':"tool","name":"left_click","content":f"Invalid argument passed: {e}"}]
+        return {"role":"tool","name":"left_click","content":[{'type': 'input_text', 'text': f'Invalid argument passed: {e}'}]}
     x_pixel=int((x/1000)*w)
     y_pixel=int((y/1000)*h)
-    feedback_img = annonated_cursor(coords=[x_pixel,y_pixel])
     try:
         pyautogui.click(x_pixel, y_pixel)
     except pyautogui.FailSafeException:
         return {
         "role":"tool",
         "name":"left_click",
-        "content":[
-            {"type":"text","text":f"fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes."}
-        ]
+        "content":[{'type': 'input_text', 'text': f'fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes.'}]
     }
-    time.sleep(wait)
-    #pyautogui.moveTo(0,0)
-    image_url=get_screenshot()
+    time.sleep(max(wait,2))
     utils.log(f"l_click: {x},{y} -> {x_pixel},{y_pixel}")
-    feedback = generate_feedback(img_b64=feedback_img,action=reason)
     return {
         "role":"tool",
         "name":"left_click",
-        "content":[
-            {"type":"text","text":f"Clicked at [{x},{y}]. {feedback}"},
-            {"type":"image_url","image_url":{"url":image_url}},
-        ]
+        "content":[{'type': 'input_text', 'text': f'Clicked at [{x},{y}]. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
     }
 
 def r_click(coordinates:list,reason:str,wait:int=3):
     try:
         x,y=coordinates
     except ValueError as e:
-        return [{'role':"tool",
-                 "name":"right_click",
-                 "content":[{"type":"text","text":f"Invalid argument passed: {e}"}]
-            }]
+        return {"role":"tool",
+                "name":"right_click",
+                "content":[{'type': 'input_text', 'text': f'Invalid argument passed: {e}'}]
+            }
     x_pixel=int((x/1000)*w)
     y_pixel=int((y/1000)*h)
-    feedback_img = annonated_cursor(coords=[x_pixel,y_pixel])
     try:
         pyautogui.rightClick(x_pixel, y_pixel)
     except pyautogui.FailSafeException:
         return {
         "role":"tool",
         "name":"right_click",
-        "content":[
-            {"type":"text","text":f"fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes."}
-        ]
+        "content":[{'type': 'input_text', 'text': f'fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes.'}]
     }
-    time.sleep(wait)
-    #pyautogui.moveTo(0,0)
-    image_url=get_screenshot()
+    time.sleep(max(wait,2))
     utils.log(f"r_click: {x},{y} -> {x_pixel},{y_pixel}")
-    feedback = generate_feedback(img_b64=feedback_img,action=reason)
     return {
         "role":"tool",
         "name":"right_click",
-        "content":[
-            {"type":"text","text":f"Right Clicked at [{x},{y}]. {feedback}"},
-            {"type":"image_url","image_url":{"url":image_url}},
-        ]
+        "content":[{'type': 'input_text', 'text': f'Right-clicked at [{x},{y}]. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
     }
 
 def view_screen():
-    #pyautogui.moveTo(0,0)
-    image_url=get_screenshot()
     return {
         "role":"tool",
         "name":"view_screen",
-        "content":[
-            {"type":"image_url","image_url":{"url":image_url}}
-        ]
+        "content":[{'type': 'input_text', 'text': 'Screen images cannot be returned by this endpoint because function-call outputs only accept text.'}]
     }
 
-def type_text(text:str,textbox_coordinates:list,reason:str,press_enter:bool=False,wait:int=2):
-    x,y=textbox_coordinates
-    x_pixel=int((x/1000)*w)
-    y_pixel=int((y/1000)*h)
-    pyautogui.click(x_pixel,y_pixel)
-    time.sleep(0.5)
-    #pyautogui.moveTo(0,0)
-    pyautogui.write(text)
+def type_text(text:str,reason:str,textbox_coordinates:list=None,press_enter:bool=True,wait:int=2):
+    if textbox_coordinates:
+        x,y=textbox_coordinates
+        x_pixel=int((x/1000)*w)
+        y_pixel=int((y/1000)*h)
+        pyautogui.click(x_pixel,y_pixel)
+        time.sleep(0.5)
+        #pyautogui.moveTo(0,0)
+    pyautogui.typewrite(text)
     time.sleep(1)
     if press_enter:
         pyautogui.hotkey(['enter'])
-    time.sleep(wait)
-    image_url=get_screenshot()
+    time.sleep(max(wait,2))
     return {
         "role":"tool",
         "name":"type_text",
-        "content":[
-            {"type":"text","text":f"Typed: {text if len(text)<=1001 else text[:1000:]+'...'}."},
-            {"type":"image_url","image_url":{"url":image_url}}
-        ]
+        "content":[{'type': 'input_text', 'text': f"Typed: {(text if len(text) <= 1001 else text[:1000] + '...')}. The endpoint only accepts text tool outputs, so no screenshot is attached."}]
     }
 
 def press_keyboard_buttons(shortcut:list,app_name:str,reason:str,wait:int=2):
@@ -237,26 +211,21 @@ def press_keyboard_buttons(shortcut:list,app_name:str,reason:str,wait:int=2):
     if app_name:
         status=focus_window(app_name)
         if status==False:
-            return {'role':'tool','name':'press_keyboard_buttons',"content":[{"type":"text","text":f"App not found: {app_name}.List of Open Apps:\n{_get_open_apps_raw()}"}]}
+            return {'role':'tool','name':'press_keyboard_buttons',"content":[{'type': 'input_text', 'text': f'App not found: {app_name}.List of Open Apps:\n{_get_open_apps_raw()}'}]}
     key_str=" + ".join(shortcut)
     try:
         pyautogui.hotkey(shortcut)
         utils.log(f"press_keyboard_buttons: {shortcut}")
-        if wait:
-            time.sleep(wait)
-        image_url=get_screenshot()
+        time.sleep(max(wait,2))
         return {
             "role":"tool",
             "name":"press_keyboard_buttons",
-            "content":[
-                {"type":"text","text":f"Successfully executed: {key_str.strip()}. Updated screen after pressing keyboard keys"},
-                {"type":"image_url","image_url":{"url":image_url}}
-            ]
+            "content":[{'type': 'input_text', 'text': f'Successfully executed: {key_str.strip()}. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
         }
     except ValueError as e:
-        return {'role':'tool','name':'press_keyboard_buttons','content':[{"type":"text","text":f"Invalid shortcut: {key_str}; {e}"}]}
+        return {'role':'tool','name':'press_keyboard_buttons','content':[{'type': 'input_text', 'text': f'Invalid shortcut: {key_str}; {e}'}]}
     except pyautogui.FailSafeException as e:
-        return {'role':'tool','name':'press_keyboard_buttons','content':[{"type":"text","text":f"Fail Safe Exception: {e}"}]}
+        return {'role':'tool','name':'press_keyboard_buttons','content':[{'type': 'input_text', 'text': f'Fail Safe Exception: {e}'}]}
     
 def scroll(coordinates:list,reason:str=None,amount:int=6,direction_down:bool=True,wait:int=2):
     x,y=coordinates
@@ -268,40 +237,43 @@ def scroll(coordinates:list,reason:str=None,amount:int=6,direction_down:bool=Tru
         pyautogui.scroll(-amount)
     else:
         pyautogui.scroll(amount)
-    time.sleep(wait)
-    #pyautogui.moveTo(0,0)
-    image_url=annonated_cursor()
+    time.sleep(max(wait,2))
     return {
             "role":"tool",
             "name":"scroll",
-            "content":[
-                {"type":"text","text":f"Successfully scrolled {amount} units {'down' if direction_down else 'up'} at ({x},{y}). Updated screen after scrolling"},
-                {"type":"image_url","image_url":{"url":image_url}}
-            ]
+            "content":[{'type': 'input_text', 'text': f"Successfully scrolled {amount} units {('down' if direction_down else 'up')} at ({x},{y}). The endpoint only accepts text tool outputs, so no screenshot is attached."}]
         }
 
+def open_in_chrome(url:str,reason:str,wait:int=5):
+    if url:
+        config.browser.open(url)
+    if wait:
+        time.sleep(wait)
+    return {
+        "role":"tool",
+        "name":"open_in_chrome",
+        "content":[{'type': 'input_text', 'text': f'Successfully opened {url} in Chrome. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
+    }
+
 def search_shortcut(query:str,return_matches:int=4):
-    bm25_search_engine = load_BM25Retriever(n=return_matches)
+    bm25_search_engine = load_BM25Retriever(index_path=r'.\data\shortcuts.md',n=return_matches)
     matched_documents = bm25_search_engine.invoke(query)
+    del bm25_search_engine
 
     response = "Matched Shortcuts:\n"
     for idx, doc in enumerate(matched_documents):
         response += f"[Match {idx + 1}]:\n"
         response += str(doc.page_content) + '\n'
 
-    return {"role":"tool","name":"search_shortcut","content":[{"type":"text","text":response}]}
+    return {"role":"tool","name":"search_shortcut","content":[{'type': 'input_text', 'text': response}]}
     #return matched_documents
 
 def wait(interval:int,reason:str):
     time.sleep(interval)
-    image_url=get_screenshot()
     return {
             "role":"tool",
             "name":"wait",
-            "content":[
-                {"type":"text","text":f"Wait period of {interval}s is finished. Updated screen after waiting"},
-                {"type":"image_url","image_url":{"url":image_url}}
-            ]
+            "content":[{'type': 'input_text', 'text': f'Wait period of {interval}s is finished.'}]
         }
 
 desktop_tool_map = {
@@ -311,6 +283,7 @@ desktop_tool_map = {
     "left_click": l_click,
     "right_click": r_click,
     "scroll": scroll,
+    "open_in_chrome":open_in_chrome,
     "search_shortcut":search_shortcut,
     "wait": wait
 }
@@ -319,7 +292,7 @@ if __name__=="__main__":
     import json
     time.sleep(3)
     #display_img(base64_image=img)
-    a=search_shortcut(query="Open file explorer")
+    a=search_shortcut(index=r'.\data\shortcuts.md',query="Open file explorer")
     #print(a)
     print(json.dumps(a,indent=4))
     print(a["content"][0]["text"])

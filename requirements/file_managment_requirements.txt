@@ -1,3 +1,2 @@
-# Dependencies for file_managment_functions.py
-# No third-party package dependencies required.
-# Uses only Python standard library modules: os, shutil
+# Dependencies for file_management_functions.py
+# No third-party dependencies are required for these file-management operations.

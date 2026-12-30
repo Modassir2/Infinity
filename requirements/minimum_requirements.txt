@@ -1,7 +1,8 @@
 # Global project dependencies for core runtime and function modules
 # Includes imports used across main.py, utils.py, classes.py, and the function tool modules
 
-openai
-rich
-mss
-requests
+openai==3.52.0
+tiktoken==0.14.0
+rich==15.0.0
+mss==10.2.0
+requests==2.34.2

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Infinity AI</title>
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) {}
+    if (!t) t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-top">
+      <button class="icon-btn" id="sbClose" title="Close sidebar" aria-label="Close sidebar">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+      </button>
+      <div class="brand"><span class="logo">∞</span><span>Infinity AI</span></div>
+    </div>
+
+    <button class="sb-item new" id="newChat">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      <span>New chat</span>
+    </button>
+
+    <div class="sb-label">Commands</div>
+    <nav class="sb-list">
+      <button class="sb-item" data-cmd="/tokens"><span class="sb-ic">#</span><span>Token usage</span></button>
+      <button class="sb-item" data-cmd="/memory"><span class="sb-ic">◈</span><span>Model memory</span></button>
+      <button class="sb-item" data-cmd="/tools"><span class="sb-ic">⚙</span><span>Active tool set</span></button>
+      <button class="sb-item" data-cmd="/clear"><span class="sb-ic">⤓</span><span>Truncate conversation</span></button>
+      <button class="sb-item" data-cmd="/clear_imgs"><span class="sb-ic">▣</span><span>Clear images from history</span></button>
+      <button class="sb-item" data-cmd="/update"><span class="sb-ic">↻</span><span>Reload config</span></button>
+      <button class="sb-item" data-cmd="/help"><span class="sb-ic">?</span><span>Help</span></button>
+    </nav>
+
+    <div class="sb-bottom">
+      <button class="sb-item" id="themeBtn">
+        <span class="sb-ic" id="themeIc">☾</span><span id="themeTxt">Dark mode</span>
+      </button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="sbOpen" title="Open sidebar" aria-label="Open sidebar">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+      </button>
+      <div class="model">Infinity AI</div>
+      <div class="spacer"></div>
+    </header>
+
+    <div class="scroller" id="scroller">
+      <div class="empty" id="empty">
+        <div class="empty-logo">∞</div>
+        <h1>What can I help with?</h1>
+      </div>
+      <div class="chat" id="chat"></div>
+    </div>
+
+    <button class="to-bottom" id="toBottom" title="Scroll to bottom" aria-label="Scroll to bottom">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M6 13l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    </button>
+
+    <footer class="composer-wrap">
+      <div class="composer-inner">
+        <div class="slash" id="slash" hidden></div>
+        <div class="composer" id="composer">
+          <div class="chips" id="chips" hidden></div>
+          <div class="row">
+            <button class="icon-btn attach" id="attach" title="Attach images" aria-label="Attach images">
+              <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+            </button>
+            <textarea id="input" rows="1" placeholder="Message Infinity AI" autocomplete="off" spellcheck="true"></textarea>
+            <button class="icon-btn voice" id="voice" type="button" title="Start voice input" aria-label="Start voice input" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="20" height="20"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+            <button class="send" id="send" title="Send message" aria-label="Send message" disabled>
+              <svg class="i-send" viewBox="0 0 24 24" width="20" height="20"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+              <svg class="i-stop" viewBox="0 0 24 24" width="18" height="18"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </div>
+        <input type="file" id="file" accept="image/*" multiple hidden>
+        <p class="hint">Voice transcription runs locally with Whisper medium.en. Type <code>/</code> for commands. <span id="voiceStatus" role="status" aria-live="polite"></span></p>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

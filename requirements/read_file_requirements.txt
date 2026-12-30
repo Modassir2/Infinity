@@ -1,4 +1,4 @@
 # Dependencies for read_file_functions.py
-pillow
-python-docx
-pypdf
+pillow==13.0.0
+python-docx==1.2.0
+pymupdf==2.1

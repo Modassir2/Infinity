@@ -165,14 +165,36 @@
     {
         "type": "function",
         "function": {
-            "name": "get_errors",
-            "description": "Compile a Python file and return syntax or compilation errors.",
+            "name": "check_syntax",
+            "description": "Check a file for syntax or compiler errors without running the file. Supports Python, JavaScript, TypeScript, PowerShell, Bash, and JSON. Returns whether the file is valid and any diagnostics.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Relative path to the Python file to check."}
+                    "filePath": {"type": "string", "description": "Relative path to the file inside the configured base directory."},
+                    "language": {
+                        "type": "string",
+                        "description": "Programming language to use for the syntax check.",
+                        "enum": ["python", "javascript", "typescript", "powershell", "bash", "json"]
+                    }
                 },
-                "required": ["path"]
+                "required": ["filePath", "language"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_script",
+            "description": "Run a script inside the configured base directory and return its exit code, stdout, stderr, and timeout status. Automatically supports Python, Node.js, PowerShell, Command Prompt batch files, and shell scripts; provide an interpreter executable for other formats. Execution is not sandboxed; run only relevant project scripts.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scriptPath": {"type": "string", "description": "Relative path to a script inside the configured base directory."},
+                    "arguments": {"type": "array", "items": {"type": "string"}, "description": "Optional command-line arguments passed to the script.", "default": []},
+                    "timeout": {"type": "integer", "description": "Execution timeout in seconds (1-300).", "default": 30},
+                    "interpreter": {"type": ["string", "null"], "description": "Optional interpreter executable for other script formats, for example ruby or php."}
+                },
+                "required": ["scriptPath"]
             }
         }
     },

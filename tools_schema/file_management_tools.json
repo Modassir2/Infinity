@@ -2,6 +2,146 @@
     {
         "type": "function",
         "function": {
+            "name": "read_pdf",
+            "description": "Read a PDF file and return extracted text for a selected page.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute path to the PDF file."},
+                    "page": {"type": "integer", "description": "Page number to read, starting from 1.", "default": 1}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_image",
+            "description": "Read one image file and return it to the model.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full absolute path to the PNG, JPG, or JPEG image file."}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_dir",
+            "description": "List a bounded number of items inside a directory.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute path of the directory to inspect."},
+                    "max_results": {"type": "integer", "description": "Maximum directory entries to return (hard-capped at 100).", "default": 100}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_dir",
+            "description": "Search under a directory by name pattern and return bounded results. To choose images, enable images_only and set max_results and result_order, then call read_image with each returned full path.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute directory path to search within."},
+                    "pattern": {"type": "string", "description": "Optional substring to match against file or folder names."},
+                    "max_results": {"type": "integer", "description": "Maximum matching paths to return (hard-capped at 100).", "default": 100},
+                    "images_only": {"type": "boolean", "description": "Return only PNG, JPG, and JPEG file paths.", "default": false},
+                    "result_order": {"type": "string", "enum": ["first", "last"], "description": "Return the first or last max_results matches in directory traversal order.", "default": "first"}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_plain_text",
+            "description": "Read plain text from a file with optional line-range selection.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute path to the text file."},
+                    "start_line": {"type": "integer", "description": "Starting line number, inclusive.", "default": 1},
+                    "end_line": {"type": "integer", "description": "Ending line number, inclusive.", "default": 100},
+                    "max_lines": {"type": "integer", "description": "Maximum lines returned (hard-capped at 500).", "default": 100}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_csv",
+            "description": "Read a CSV file and convert it into a markdown-like table for the model.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute path to the CSV file."},
+                    "max_rows": {"type": "integer", "description": "Maximum number of rows to display in the converted table (hard-capped at 100).", "default": 50}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_in_file",
+            "description": "Search for a text query inside a file and return matching lines.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute path to the file to search."},
+                    "query": {"type": "string", "description": "Text to find inside the file."},
+                    "case_sensitive": {"type": "boolean", "description": "Whether the search should be case-sensitive.", "default": false},
+                    "max_matches": {"type": "integer", "description": "Maximum matching lines to return (hard-capped at 100).", "default": 20}
+                },
+                "required": ["path", "query"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_json",
+            "description": "Read and return JSON content from a file in a readable text format.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute path to the JSON file."}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_docx",
+            "description": "Read a bounded number of paragraphs from a DOCX file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Full Absolute path to the DOCX file."},
+                    "max_paragraphs": {"type": "integer", "description": "Maximum non-empty paragraphs to return (hard-capped at 100).", "default": 100}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "make_dir",
             "description": "Create a directory inside the configured base directory.",
             "parameters": {
@@ -24,20 +164,6 @@
                 "properties": {
                     "path": {"type": "string", "description": "Relative path of the directory to delete."},
                     "recursive": {"type": "boolean", "description": "Whether to delete the directory and all of its contents.", "default": false}
-                },
-                "required": ["path"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "list_dir",
-            "description": "List all items inside a directory.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string", "description": "Relative path of the directory to inspect."}
                 },
                 "required": ["path"]
             }
@@ -69,21 +195,6 @@
                     "abs_path": {"type": "string", "description": "Absolute path that should become the base directory."}
                 },
                 "required": ["abs_path"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "search_dir",
-            "description": "Search for files or folders under a directory by a name pattern.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string", "description": "Relative directory path to search within."},
-                    "pattern": {"type": "string", "description": "Optional substring to match against file or folder names."}
-                },
-                "required": ["path"]
             }
         }
     },
@@ -128,22 +239,6 @@
                 "properties": {
                     "path": {"type": "string", "description": "Relative path of the file to write."},
                     "content": {"type": "string", "description": "Content to write into the file.", "default": ""}
-                },
-                "required": ["path"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "read_file",
-            "description": "Read the full contents of a file.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string", "description": "Relative path of the file to read."},
-                    "start": {"type": "integer", "description": "Starting line, inclusive.", "default": 1},
-                    "end": {"type": "integer", "description": "Ending line, exclusive.", "default": 100}
                 },
                 "required": ["path"]
             }

@@ -1,6 +1,6 @@
 # Infinity
 
-Infinity is a desktop-first AI assistant that runs in the terminal and can switch tool sets dynamically based on the task. It supports local OpenAI-compatible model backends, desktop screen interaction, web research, file-system operations, and document/image reading.
+Infinity is a desktop-first AI assistant that runs in the terminal and can switch tool sets dynamically based on the task. It supports local model backends that implement the OpenAI Responses API, desktop screen interaction, web research, file-system operations, and document/image reading.
 
 It is designed for:
 - local-first AI workflows
@@ -11,21 +11,22 @@ It is designed for:
 
 ## Features
 
-- Local or cloud OpenAI-compatible model support
+- Local or cloud model support through an OpenAI-compatible Responses API endpoint
 - Desktop screenshot capture and visual context
 - Multi-monitor support via `primary_monitor`
 - Tool-set switching at runtime with `get_tools`
-- Web search using a configured SearxNG instance
+- Free web search using DuckDuckGo; no self-hosted search service is required
 - Wikipedia lookup support
 - File and directory management tools
 - Reading support for plain text, CSV, JSON, PDF, DOCX, and images
 - Persistent chat history and memory consolidation
 - Rich terminal UI with markdown formatting
+- Local English voice transcription in the web host and desktop GUI using faster-whisper
 
 ## Requirements
 
-- Python 3.8+
-- An OpenAI-compatible LLM endpoint
+- Python 3.10+
+- An LLM endpoint implementing the OpenAI Responses API (including streaming and function calling)
 - Optional: local model server such as Ollama, vLLM, or a compatible server behind a local URL
 
 ## Dependencies
@@ -38,20 +39,16 @@ pip install -r requirements.txt
 
 The project includes these core packages:
 
-- openai
-- rich
-- requests
-- pyautogui
-- mss
-- opencv-python
-- numpy
-- pywin32
-- pillow
-- python-docx
-- pypdf
-- wikipedia-api
-- curl_cffi
-- beautifulsoup4
+- OpenAI-compatible client: `openai`
+- Tokenization and terminal UI: `tiktoken`, `rich`
+- Desktop UI: `PySide6`, `markdown-it-py`, `Pygments`
+- Desktop automation: `pyautogui`, `mss`, `opencv-python`, `numpy`, `pywin32`
+- Document and image reading: `pillow`, `python-docx`, `pymupdf`
+- Web search: `ddgs`, `curl-cffi`, `beautifulsoup4`, `wikipedia-api`
+- Desktop shortcut search: `langchain-community`, `langchain-core`, `rank-bm25`
+- Web host and voice transcription: `flask`, `faster-whisper`, `av`
+
+The pinned versions are recorded in `requirements.txt`.
 
 ## Quick Start
 
@@ -100,7 +97,6 @@ Example:
   "primary_monitor": 2,
   "screen_resolution": { "x": 1920, "y": 1080 },
   "keep_images": 1,
-  "searxng_url": "http://127.0.0.1:8005",
   "n_retry": 3,
   "max_characters": 9000
 }
@@ -108,7 +104,7 @@ Example:
 
 ### Configuration options
 
-- `base_url`: Base URL of the OpenAI-compatible server, defaults to OpenAI
+- `base_url`: Base URL of the OpenAI-compatible Responses API server, defaults to OpenAI
 - `context_length`: Maximum context window for the model, defaults to 8192 tokens
 - `buffer_token`: Reserved token buffer before truncation, defaults to 2048 tokens
 - `api_key`: API key for authentication
@@ -116,7 +112,6 @@ Example:
 - `primary_monitor`: monitor number for screenshot tools, defaults to 1
 - `screen_resolution`: screen size for the selected write target, defaults to { "x": 1920, "y": 1080 }
 - `keep_images`: maximum number of screenshots/images retained in context, defaults to 999
-- `searxng_url`: URL of a SearxNG instance for web search, defaults to None i.e `web_search` tool wont work, fall back to `wiki_search` tool
 - `n_retry`: retry count for external requests
 - `max_characters`: max character length for fetched web content, defaults to 10k characters
 
@@ -129,12 +124,36 @@ Important:
 From the project root:
 
 ```bash
-.venv/Scripts/activate #on Windows
-source .venv/bin/activate #on Mac/Linux
+.venv\Scripts\activate
 python main.py
 ```
 
-You can also run the app from the included Windows launcher (`Infinity AI.bat`) if available in your environment.
+On macOS/Linux:
+
+```bash
+source .venv/bin/activate
+python main.py
+```
+
+To launch the desktop interface:
+
+```bash
+python GUI.py
+```
+
+To launch the browser interface:
+
+```bash
+python host.py
+```
+
+Windows users can also use `CUI.bat`, `GUI.bat`, or `RUN.bat`. See the launcher scripts for their configuration.
+
+### Voice input
+
+In the web host or desktop GUI, click the microphone button to record and click it again to stop. The English transcript is inserted into the message box for review before sending. Transcription uses faster-whisper's `medium.en` model on the CPU with int8 quantization; audio is processed locally and temporary recordings are removed afterward.
+
+The model weights are downloaded on first use and cached locally, so the first transcription requires an internet connection. Later transcription runs locally without sending audio to a cloud service. Voice input requires Python 3.10 or newer. Browser microphone access additionally requires `localhost` or HTTPS; the desktop GUI uses the system microphone directly.
 
 ## Command shortcuts
 
@@ -153,15 +172,17 @@ The app supports these commands from the CLI:
 - `/del` — delete current conversation context
 - `/exit` or `/bye` — exit the app
 
+`/tokens` displays `usage.total_tokens` from the most recent Responses API result. It starts at 0 after restarting and updates when a response completes.
+
 ## Tool sets
 
 Infinity uses dynamic tool sets. The main app can switch between:
 
-1. `web_search_tools`
-2. `desktop_tools`
-3. `file_modification_tools`
-4. `read_file_tools`
-5. `coding_tools`
+- `general_tools`
+- `web_search_tools`
+- `desktop_tools`
+- `file_management_tools`
+- `read_file_tools`
 
 ### Global tools
 
@@ -170,14 +191,14 @@ Available globally:
 - `view_screen`
 - `update_memory`
 
-### 1. Web search tools
+### Web search tools
 
 - `get_weather`
 - `wiki_search`
-- `web_search` - Uses searxng backend, you need to have searxng search engine.
+- `web_search`
 - `fetch_url_content`
 
-### 2. Desktop tools
+### Desktop tools
 
 The desktop toolset supports:
 - `screenshot capture`
@@ -189,9 +210,9 @@ The desktop toolset supports:
 - `waiting`
 - `shortcut search`
 
-### 3. File modifcation tools
+### File management tools
 
-The file modification toolset supports:
+The file management toolset supports:
 - `set_base_dir`
 - `make_dir`
 - `delete_dir`
@@ -206,7 +227,7 @@ The file modification toolset supports:
 - `rename_file`
 - `delete_file`
 
-### 4. Read-file tools
+### Read-file tools
 
 The specialized read toolset supports:
 - `read_pdf`
@@ -217,53 +238,37 @@ The specialized read toolset supports:
 - `read_json`
 - `read_docx`
 
-### 5. Coding tools
-
-The coding toolset supports:
-- `set_base_dir`
-- `create_directory`
-- `create_file`
-- `list_dir-read_file`
-- `file_search`
-- `grep_search`
-- `replace_string_in_file`
-- `multi_replace_string_in_file`
-- `create_new_jupyter_notebook`
-- `get_errors`
-- `create_cell`
-- `list_cells`
-- `read_cell`
-- `delete_cell`
-- `patch_cell`
+Call `set_base_dir` before tools that create, modify, rename, or delete files/directories. Read-only tools use absolute paths and do not require a base directory. `read_pdf` returns an image of the selected page.
 
 ## Project structure
 
 ```text
 Infinity/
 ├── main.py
+├── host.py
+├── GUI.py
 ├── classes.py
 ├── utils.py
 ├── config.json
 ├── global_tools.json
 ├── README.md
 ├── requirements.txt
+├── host_requirements.txt
 ├── LICENSE
-├── Experimental.ipynb
 ├── functions/
 │   ├── desktop_functions.py
-│   ├── file_managment_functions.py
-│   ├── read_file_functions.py
+│   ├── file_management_functions.py
+│   ├── coding_functions.py
 │   └── web_search_tools.py
 ├── tools_schema/
 │   ├── desktop_tools.json
 │   ├── file_management_tools.json
-│   ├── read_file_tools.json
+│   ├── coding_tools.json
 │   ├── web_search_tools.json
 │   └── global_tools.json
 ├── requirements/
 │   ├── desktop_requirements.txt
 │   ├── file_managment_requirements.txt
-│   ├── read_file_requirements.txt
 │   ├── web_search_requirements.txt
 │   └── minimum_requirements.txt
 ├── data/
@@ -339,19 +344,17 @@ This is especially useful when:
 - use `/clear` or `/del` to reset conversation state
 
 ### Web search not working
-- you need to have searxng backend and point the `searxng_url` to the backend on correct port
-- confirm `searxng_url` is configured correctly
-- make sure the SearxNG service is reachable
-- check that the backend can accept search requests
+- ensure the DuckDuckGo search dependency is installed with `pip install -r requirements.txt`
+- check that your network can reach DuckDuckGo
 
 ## Development notes
 
 The app is structured so new tool groups can be added with a few steps:
 
-1. create a tool module in `functions/<your_func>_functions.py` and make a <your_func>_tool_map in the same functions file
-2. define the tool schemas in `tools_schema/<your_schema>_tools.json`
-3. add the tool map and instructions in `main.py` in `tool_set_map` by importing it and appending to `tool_set_map`
-4. add your tool set as const parameter `global_tools.json` under `get_tools` function. Set "const" to exact name (<your_schema>) as the json schema file without the file extention
+1. create a tool module in `functions/<your_func>.py`
+2. define the tool schemas in `tools_schema/<your_schema>.json`
+3. add the tool map and instructions in `main.py` in `tool_set_map`
+4. add tool set in `global_tools.json` under `get_tools` function. Set "const" to exact name (<your_schema>) as the json schema file without the file extention
 5. update requirements.txt/dependencies if needed
 
 This keeps the system modular without needing a large rewrite.

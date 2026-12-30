@@ -1,5 +1,6 @@
 # Dependencies for web_search_tools.py
-wikipedia-api
-requests
-curl_cffi
-beautifulsoup4
+wikipedia-api==0.16.0
+requests==2.34.2
+ddgs==9.16.1
+curl-cffi==0.17.0
+beautifulsoup4==4.15.0

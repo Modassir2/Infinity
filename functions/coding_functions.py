@@ -1,9 +1,12 @@
 import fnmatch
 import glob
+import base64
 import json
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 import uuid
 from typing import Any
@@ -23,6 +26,7 @@ coding_instructions = """**START BY SETTING A BASE_DIR USING `set_base_dir` firs
 - Reject traversal attempts such as `..` or other path escapes before execution.
 - Ensure parent directories exist before creating files or notebooks.
 - For notebook cell edits, target the cell by `cell_id` and keep updates narrow and explicit.
+- Use `check_syntax` to check a file with the parser/compiler for its language before running it.
 
 ## Reliability and Performance
 - For full file / cell replacements, delete the file / cell  first and  then recreate the file / cell with new data.
@@ -34,7 +38,10 @@ coding_instructions = """**START BY SETTING A BASE_DIR USING `set_base_dir` firs
 1. Validate the base directory is set.
 2. Resolve the requested path relative to the base directory.
 3. Perform the file or notebook action.
-4. Confirm the result clearly and briefly."""
+4. Use `check_syntax` for syntax diagnostics and `run_script` when execution or tests are needed; report their results.
+5. Confirm the result clearly and briefly.
+
+`run_script` launches scripts under the configured base directory using their native runtime when available (.py, .js, .ps1, .bat/.cmd, or .sh). Supply an interpreter executable for other script formats. Scripts are not sandboxed and may modify files or use network resources, so run only relevant project scripts."""
 
 BASE_DIR = None
 
@@ -117,57 +124,57 @@ def set_base_dir(path):
     global BASE_DIR
     BASE_DIR = os.path.abspath(path)
     os.makedirs(BASE_DIR, exist_ok=True)
-    return {"role": "tool", "name": "set_base_dir", "content": str(BASE_DIR)}
+    return {"role": "tool", "name": "set_base_dir", "content": [{'type': 'input_text', 'text': BASE_DIR}]}
 
 
 def create_directory(dirPath):
     resolved = _resolve_path(dirPath)
     if not resolved:
-        return {"role": "tool", "name": "create_directory", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "create_directory", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     result = os.makedirs(resolved, exist_ok=True)
-    return {"role": "tool", "name": "create_directory", "content": str(result)}
+    return {"role": "tool", "name": "create_directory", "content": [{'type': 'input_text', 'text': result}]}
 
 
 def create_file(filePath, content):
     resolved_path = _resolve_path(filePath)
     if not resolved_path:
-        return {"role": "tool", "name": "create_file", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "create_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     directory = os.path.dirname(resolved_path)
     if directory:
         os.makedirs(directory, exist_ok=True)
     with open(resolved_path, "w", encoding="utf-8") as f:
         f.write(content)
-    return {"role": "tool", "name": "create_file", "content": str(resolved_path)}
+    return {"role": "tool", "name": "create_file", "content": [{'type': 'input_text', 'text': resolved_path}]}
 
 
 def list_dir(path):
     resolved = _resolve_path(path)
     if not resolved:
-        return {"role": "tool", "name": "list_dir", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "list_dir", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     result = os.listdir(resolved)
-    return {"role": "tool", "name": "list_dir", "content": str(result)}
+    return {"role": "tool", "name": "list_dir", "content": [{'type': 'input_text', 'text': result}]}
 
 
 def read_file(filePath, startLine, endLine):
     resolved_path = _resolve_path(filePath)
     if not resolved_path:
-        return {"role": "tool", "name": "read_file", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "read_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     with open(resolved_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
     if endLine is None:
         endLine = len(lines)
     result = "".join(lines[startLine - 1 : endLine])
-    return {"role": "tool", "name": "read_file", "content": str(result)}
+    return {"role": "tool", "name": "read_file", "content": [{'type': 'input_text', 'text': result}]}
 
 
 def file_search(query, maxResults=None):
     resolved_query = _resolve_path(query)
     if not resolved_query:
-        return {"role": "tool", "name": "file_search", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "file_search", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     matches = glob.glob(resolved_query, recursive=True)
     if maxResults is not None:
         matches = matches[:maxResults]
-    return {"role": "tool", "name": "file_search", "content": str(matches)}
+    return {"role": "tool", "name": "file_search", "content": [{'type': 'input_text', 'text': matches}]}
 
 
 def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIgnoredFiles=False):
@@ -176,7 +183,7 @@ def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIg
 
     resolved_pattern = _resolve_path(includePattern)
     if not resolved_pattern:
-        return {"role": "tool", "name": "grep_search", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "grep_search", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     pattern = pathlib.Path(resolved_pattern)
     if pattern.is_absolute():
         search_root = pattern.parent
@@ -214,13 +221,13 @@ def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIg
     if maxResults is not None:
         matches = matches[:maxResults]
 
-    return {"role": "tool", "name": "grep_search", "content": str(matches)}
+    return {"role": "tool", "name": "grep_search", "content": [{'type': 'input_text', 'text': matches}]}
 
 
 def replace_string_in_file(filePath, oldString, newString):
     resolved_path = _resolve_path(filePath)
     if not resolved_path:
-        return {"role": "tool", "name": "replace_string_in_file", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "replace_string_in_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     with open(resolved_path, "r", encoding="utf-8") as f:
         original = f.read()
     if oldString not in original:
@@ -228,54 +235,286 @@ def replace_string_in_file(filePath, oldString, newString):
     updated = original.replace(oldString, newString)
     with open(resolved_path, "w", encoding="utf-8") as f:
         f.write(updated)
-    return {"role": "tool", "name": "replace_string_in_file", "content": str(resolved_path)}
+    return {"role": "tool", "name": "replace_string_in_file", "content": [{'type': 'input_text', 'text': resolved_path}]}
 
 
 def multi_replace_string_in_file(explanation, replacements):
     resolved = _resolve_path(".")
     if not resolved:
-        return {"role": "tool", "name": "multi_replace_string_in_file", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "multi_replace_string_in_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     results = []
     for replacement in replacements:
         file_path = _resolve_path(replacement["filePath"])
         old_string = replacement["oldString"]
         new_string = replacement["newString"]
         results.append(replace_string_in_file(file_path, old_string, new_string))
-    return {"role": "tool", "name": "multi_replace_string_in_file", "content": str(results)}
+    return {"role": "tool", "name": "multi_replace_string_in_file", "content": [{'type': 'input_text', 'text': results}]}
 
 
 def create_new_jupyter_notebook(path):
     resolved_path = _resolve_path(path)
     if not resolved_path:
-        return {"role": "tool", "name": "create_new_jupyter_notebook", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "create_new_jupyter_notebook", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     directory = os.path.dirname(resolved_path)
     if directory:
         os.makedirs(directory, exist_ok=True)
-    with open(resolved_path, "w") as f:
+    with open(resolved_path, "w", encoding="utf-8") as f:
         f.write("")
-    return {"role": "tool", "name": "create_new_jupyter_notebook", "content": str(resolved_path)}
+    return {"role": "tool", "name": "create_new_jupyter_notebook", "content": [{'type': 'input_text', 'text': resolved_path}]}
 
 
-def get_errors(path):
-    resolved_path = _resolve_path(path)
-    if not resolved_path:
-        return {"role": "tool", "name": "get_errors", "content": "BASE_DIR not set! set_base_dir first."}
+def check_syntax(filePath, language):
+    if not BASE_DIR:
+        return {"role": "tool", "name": "check_syntax", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+    if not isinstance(filePath, str) or not filePath:
+        raise ValueError("filePath must be a non-empty relative path.")
+    if os.path.isabs(filePath):
+        raise ValueError("filePath must be relative to the configured base directory.")
+    if not isinstance(language, str) or not language.strip():
+        raise ValueError("language must be a non-empty string.")
+
+    base_dir = os.path.realpath(BASE_DIR)
+    resolved_path = os.path.realpath(os.path.join(base_dir, filePath))
+    try:
+        is_within_base = os.path.commonpath([base_dir, resolved_path]) == base_dir
+    except ValueError:
+        is_within_base = False
+    if not is_within_base:
+        raise ValueError(f"File path escapes the configured base directory: {filePath}")
+    if not os.path.isfile(resolved_path):
+        raise FileNotFoundError(f"File not found: {filePath}")
+
+    language_name = language.strip().lower()
+    language_aliases = {
+        "py": "python",
+        "js": "javascript",
+        "ts": "typescript",
+        "ps1": "powershell",
+        "sh": "bash",
+        "shell": "bash",
+    }
+    language_name = language_aliases.get(language_name, language_name)
+    output = ""
+    exit_code = 0
+    timed_out = False
+
+    if language_name == "python":
+        try:
+            with open(resolved_path, "r", encoding="utf-8") as source_file:
+                compile(source_file.read(), resolved_path, "exec")
+        except (SyntaxError, ValueError) as exc:
+            exit_code = 1
+            output = str(exc)
+    elif language_name == "json":
+        try:
+            with open(resolved_path, "r", encoding="utf-8") as source_file:
+                json.load(source_file)
+        except json.JSONDecodeError as exc:
+            exit_code = 1
+            output = f"line {exc.lineno}, column {exc.colno}: {exc.msg}"
+    else:
+        if language_name == "javascript":
+            runtime = shutil.which("node")
+            command = [runtime, "--check", resolved_path] if runtime else None
+            missing_runtime = "Node.js is required for JavaScript syntax checking but was not found on PATH."
+        elif language_name == "typescript":
+            runtime = shutil.which("tsc")
+            command = [
+                runtime, "--noEmit", "--pretty", "false", "--skipLibCheck",
+                "--noResolve", "--target", "ESNext", resolved_path,
+            ] if runtime else None
+            missing_runtime = "TypeScript compiler (tsc) is required but was not found on PATH."
+        elif language_name == "powershell":
+            runtime = shutil.which("pwsh") or shutil.which("powershell")
+            if runtime:
+                encoded_path = base64.b64encode(resolved_path.encode("utf-8")).decode("ascii")
+                parser_script = (
+                    "$path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"
+                    + encoded_path
+                    + "')); $tokens=$null; $parseErrors=$null; "
+                    "[void][System.Management.Automation.Language.Parser]::ParseFile("
+                    "$path,[ref]$tokens,[ref]$parseErrors); "
+                    "$parseErrors | ForEach-Object { Write-Output $_.Message }; "
+                    "if ($parseErrors.Count -gt 0) { exit 1 }"
+                )
+                command = [runtime, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"]
+            else:
+                command = None
+            missing_runtime = "PowerShell is required for PowerShell syntax checking but was not found on PATH."
+        elif language_name == "bash":
+            runtime = shutil.which("bash") or shutil.which("sh")
+            command = [runtime, "-n", resolved_path] if runtime else None
+            missing_runtime = "Bash or sh is required for shell syntax checking but was not found on PATH."
+        else:
+            raise ValueError(
+                "Unsupported language. Supported languages: Python, JavaScript, TypeScript, "
+                "PowerShell, Bash, and JSON."
+            )
+
+        if command is None:
+            raise FileNotFoundError(missing_runtime)
+        try:
+            process = subprocess.run(
+                command,
+                input=parser_script if language_name == "powershell" else None,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+            exit_code = process.returncode
+            output = (process.stdout + process.stderr).strip()
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            exit_code = None
+            stdout = exc.stdout or ""
+            stderr = exc.stderr or ""
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", errors="replace")
+            output = (stdout + stderr).strip()
+
+    output_limit = max(0, int(config.max_chrs))
+    result = {
+        "file": os.path.relpath(resolved_path, base_dir),
+        "language": language_name,
+        "valid": exit_code == 0 and not timed_out,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "output": output[:output_limit],
+        "output_truncated": len(output) > output_limit,
+    }
+    return {"role": "tool", "name": "check_syntax", "content": [{'type': 'input_text', 'text': json.dumps(result, ensure_ascii=False)}]}
+
+
+def run_script(scriptPath, arguments=None, timeout=30, interpreter=None):
+    if not BASE_DIR:
+        return {"role": "tool", "name": "run_script", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+    if not isinstance(scriptPath, str) or not scriptPath:
+        raise ValueError("scriptPath must be a non-empty relative path.")
+    if os.path.isabs(scriptPath):
+        raise ValueError("scriptPath must be relative to the configured base directory.")
+    if arguments is None:
+        arguments = []
+    if not isinstance(arguments, list) or not all(isinstance(arg, str) for arg in arguments):
+        raise ValueError("arguments must be a list of strings.")
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 300:
+        raise ValueError("timeout must be an integer between 1 and 300 seconds.")
+
+    base_dir = os.path.realpath(BASE_DIR)
+    script_path = os.path.realpath(os.path.join(base_dir, scriptPath))
+    try:
+        is_within_base = os.path.commonpath([base_dir, script_path]) == base_dir
+    except ValueError:
+        is_within_base = False
+    if not is_within_base:
+        raise ValueError(f"Script path escapes the configured base directory: {scriptPath}")
+    if not os.path.isfile(script_path):
+        raise FileNotFoundError(f"Script not found: {scriptPath}")
+
+    extension = os.path.splitext(script_path)[1].lower()
+    runtime_args = []
+    batch_command = None
+    if interpreter is not None:
+        if not isinstance(interpreter, str) or not interpreter:
+            raise ValueError("interpreter must be a non-empty executable name or path.")
+        runtime = shutil.which(interpreter)
+        if runtime is None:
+            raise FileNotFoundError(f"Script interpreter not found: {interpreter}")
+        runtime_name = os.path.basename(runtime).lower()
+        if extension in (".bat", ".cmd") and runtime_name in ("cmd", "cmd.exe"):
+            batch_command = _batch_command(runtime, script_path, arguments)
+        elif extension == ".ps1" and runtime_name in ("powershell", "powershell.exe", "pwsh", "pwsh.exe"):
+            runtime_args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", script_path, *arguments]
+        else:
+            runtime_args = [script_path, *arguments]
+    elif extension == ".py":
+        runtime = sys.executable
+        runtime_args = [script_path, *arguments]
+    elif extension in (".js", ".cjs", ".mjs"):
+        runtime = shutil.which("node")
+        if runtime is None:
+            raise FileNotFoundError("Node.js is required to run this script but was not found on PATH.")
+        runtime_args = [script_path, *arguments]
+    elif extension == ".ps1":
+        runtime = shutil.which("pwsh") or shutil.which("powershell")
+        if runtime is None:
+            raise FileNotFoundError("PowerShell is required to run this script but was not found on PATH.")
+        runtime_args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", script_path, *arguments]
+    elif extension in (".bat", ".cmd"):
+        runtime = shutil.which("cmd.exe") or shutil.which("cmd")
+        if runtime is None:
+            raise FileNotFoundError("Command Prompt is required to run this script but was not found on PATH.")
+        batch_command = _batch_command(runtime, script_path, arguments)
+    elif extension == ".sh":
+        runtime = shutil.which("bash") or shutil.which("sh")
+        if runtime is None:
+            raise FileNotFoundError("Bash or sh is required to run this script but was not found on PATH.")
+        runtime_args = [script_path, *arguments]
+    else:
+        raise ValueError(
+            f"Cannot determine an interpreter for {extension or 'this file'}; provide interpreter explicitly."
+        )
 
     try:
-        with open(resolved_path, "r", encoding="utf-8") as f:
-            source = f.read()
-        compile(source, resolved_path, "exec")
-        result = []
-    except Exception as exc:
-        result = {"filePath": resolved_path, "error": str(exc)}
+        process = subprocess.run(
+            batch_command if batch_command is not None else [runtime, *runtime_args],
+            cwd=base_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+        exit_code = process.returncode
+        timed_out = False
+        stdout = process.stdout
+        stderr = process.stderr
+    except subprocess.TimeoutExpired as exc:
+        exit_code = None
+        timed_out = True
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
 
-    return {"role": "tool", "name": "get_errors", "content": str(result)}
+    output_limit = max(0, int(config.max_chrs))
+    stdout_truncated = len(stdout) > output_limit
+    stderr_truncated = len(stderr) > output_limit
+    result = {
+        "script": os.path.relpath(script_path, base_dir),
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "stdout": stdout[:output_limit],
+        "stderr": stderr[:output_limit],
+        "stdout_truncated": stdout_truncated,
+        "stderr_truncated": stderr_truncated,
+    }
+    return {"role": "tool", "name": "run_script", "content": [{'type': 'input_text', 'text': json.dumps(result, ensure_ascii=False)}]}
+
+
+def _batch_command(runtime, script_path, arguments):
+    cmd_metacharacters = '&|<>^()%!"'
+    if any(character in cmd_metacharacters for character in script_path):
+        raise ValueError("Batch script paths cannot contain Command Prompt metacharacters.")
+    if any(any(character in cmd_metacharacters for character in arg) for arg in arguments):
+        raise ValueError("Batch script arguments cannot contain Command Prompt metacharacters.")
+    return (
+        f"{subprocess.list2cmdline([runtime])} /d /c "
+        f"{subprocess.list2cmdline([script_path, *arguments])}"
+    )
 
 
 def create_cell(notebook_path, cell_id=None, cell_type="code", source="", metadata=None, execution_count=None, outputs=None):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "add_cell", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "add_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     notebook, cells = _load_notebook(resolved_path)
 
     if cell_id is None:
@@ -294,13 +533,13 @@ def create_cell(notebook_path, cell_id=None, cell_type="code", source="", metada
 
     cells.append(new_cell)
     _save_notebook(resolved_path, notebook)
-    return {"role": "tool", "name": "add_cell", "content": str(cell_id)}
+    return {"role": "tool", "name": "add_cell", "content": [{'type': 'input_text', 'text': cell_id}]}
 
 
 def list_cells(notebook_path, limit=50):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "list_cells", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "list_cells", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
 
     _, cells = _load_notebook(resolved_path)
     cell_summaries = []
@@ -319,36 +558,36 @@ def list_cells(notebook_path, limit=50):
             "source": source_lines,
         })
 
-    return {"role": "tool", "name": "list_cells", "content": _format_notebook_result(cell_summaries)}
+    return {"role": "tool", "name": "list_cells", "content": [{'type': 'input_text', 'text': str(_format_notebook_result(cell_summaries))}]}
 
 
 def read_cell(notebook_path, cell_id, start_line=1, end_line=None):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "read_cell", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "read_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     _, cells = _load_notebook(resolved_path)
     result = _get_cell(cells, cell_id).copy()
     result["source"] = _notebook_lines(result.get("source", []), start_line, end_line)
-    return {"role": "tool", "name": "read_cell", "content": _format_notebook_result(result)}
+    return {"role": "tool", "name": "read_cell", "content": [{'type': 'input_text', 'text': str(_format_notebook_result(result))}]}
 
 
 def delete_cell(notebook_path, cell_id):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "delete_cell", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "delete_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     notebook, cells = _load_notebook(resolved_path)
     for index, cell in enumerate(cells):
         if cell.get("id") == cell_id:
             del cells[index]
             _save_notebook(resolved_path, notebook)
-            return {"role": "tool", "name": "delete_cell", "content": "Cell deleted successfully."}
-    return {"role": "tool", "name": "delete_cell", "content": "Cell could not be deleted: cell not found."}
+            return {"role": "tool", "name": "delete_cell", "content": [{'type': 'input_text', 'text': 'Cell deleted successfully.'}]}
+    return {"role": "tool", "name": "delete_cell", "content": [{'type': 'input_text', 'text': 'Cell could not be deleted: cell not found.'}]}
 
 
 def patch_cell(notebook_path, cell_id, old_line, new_line):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "patch_cell", "content": "BASE_DIR not set! set_base_dir first."}
+        return {"role": "tool", "name": "patch_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     notebook, cells = _load_notebook(resolved_path)
     cell = _get_cell(cells, cell_id)
 
@@ -365,7 +604,7 @@ def patch_cell(notebook_path, cell_id, old_line, new_line):
     cell["source"] = updated_text.splitlines(keepends=True)
 
     _save_notebook(resolved_path, notebook)
-    return {"role": "tool", "name": "patch_cell", "content": str(cell)}
+    return {"role": "tool", "name": "patch_cell", "content": [{'type': 'input_text', 'text': cell}]}
 
 
 coding_tool_map = {
@@ -379,7 +618,8 @@ coding_tool_map = {
     "replace_string_in_file": replace_string_in_file,
     "multi_replace_string_in_file": multi_replace_string_in_file,
     "create_new_jupyter_notebook": create_new_jupyter_notebook,
-    "get_errors": get_errors,
+    "check_syntax": check_syntax,
+    "run_script": run_script,
     "create_cell": create_cell,
     "list_cells": list_cells,
     "read_cell": read_cell,

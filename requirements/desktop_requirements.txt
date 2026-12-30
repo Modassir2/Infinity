@@ -1,8 +1,9 @@
 # Dependencies for desktop_functions.py
-pyautogui
-mss
-opencv-python
-numpy
-pywin32
-langchain-community
-langchain-core
+pyautogui==0.9.54
+mss==10.2.0
+opencv-python==5.1.0.95
+numpy==2.5.5
+pywin32==312; sys_platform == "win32"
+langchain-community==0.4.2
+langchain-core==1.8.1
+rank-bm25==0.2.2

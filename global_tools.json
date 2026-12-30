@@ -19,12 +19,8 @@
                             "description": "Control desktop applications, performs UI actions, clicks, and types to open apps, navigate for user."
                         },
                         {
-                            "const": "file_modification_tools",
-                            "description": "Create, write, modify, delete files and directories."
-                        },
-                        {
-                            "const": "read_file_tools",
-                            "description": "Read different types of files- images, pdf, docx, csv, txt, log etc."
+                            "const": "file_management_tools",
+                            "description": "Read, search, create, write, modify, and delete files and directories."
                         },
                         {
                             "const": "coding_tools",
@@ -49,15 +45,33 @@
             }
         }
     },
-    {
+        {
         "type":"function",
         "function":{
-            "name":"add_memory",
-            "description":"Append a new memory block to memory.",
+            "name":"draft_gmail",
+            "description":"Open Gmail with a prefilled email draft. Do not send the email; ask the user to review and send it themselves.",
             "parameters":{
                 "type":"object",
                 "properties":{
-                    "memory":{"type":"string","description":"The Markdown memory block to append."}
+                    "to":{"type":"array","items":{"type":"string"},"description":"Recipient email addresses."},
+                    "cc":{"type":"array","items":{"type":"string"},"description":"CC recipient email addresses."},
+                    "bcc":{"type":"array","items":{"type":"string"},"description":"BCC recipient email addresses."},
+                    "subject":{"type":"string","description":"Email subject."},
+                    "body":{"type":"string","description":"Email body."},
+                    "wait":{"type":"integer","description":"Time in seconds to wait after opening the draft.","default":5}
+                }
+            }
+        }
+    },
+    {
+        "type":"function",
+        "function":{
+            "name":"update_system_memory",
+            "description":"Regenerate the memory profile entirely. Use when user explicitly states to 'remember','forget' or similar.",
+            "parameters":{
+                "type":"object",
+                "properties":{
+                    "memory":{"type":"string","description":"Markdown formatted memory text to rewrite. Follow the previous system memory format."}
                 },
                 "required":["memory"]
             }
@@ -66,29 +80,14 @@
     {
         "type":"function",
         "function":{
-            "name":"remove_memory",
-            "description":"Remove one exact memory block from the user's memory file.",
+            "name":"clear_context",
+            "description":"Clear context, only use when context limit warning is triggered. WARNING: This tool deletes the entire chat (except system memory), so leave a full explanation for next agent to continue. The next agent can only read- `message` argument and system memory.",
             "parameters":{
                 "type":"object",
                 "properties":{
-                    "memory":{"type":"string","description":"The exact Markdown memory block to remove. Case sensitive"}
+                    "message":{"type":"string","description":"A fully detailed message explaining the situation and tasks pending(if any) to pass on to the next agent."}
                 },
-                "required":["memory"]
-            }
-        }
-    },
-    {
-        "type":"function",
-        "function":{
-            "name":"patch_memory",
-            "description":"Replace the first exact old value in the user's memory with a new value.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "old_value":{"type":"string","description":"The exact value in memory to replace."},
-                    "new_value":{"type":"string","description":"The replacement value."}
-                },
-                "required":["old_value","new_value"]
+                "required":["message"]
             }
         }
     }

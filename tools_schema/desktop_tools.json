@@ -18,7 +18,7 @@
             "parameters":{
                 "type":"object",
                 "properties":{
-                    "coordinates":{"type":"array","description":"Array of coordiantes to left click at in [x,y] format"},
+                    "coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"Array of coordiantes to left click at in [x,y] format normalized to 1000x1000 grid."},
                     "wait":{"type":"integer","description":"Time (in sec) to wait after clicking to get the screenshot.","default":3},
                     "reason":{"type":"string","description":"The reason and function for clicking the button."}
                 },
@@ -34,7 +34,7 @@
             "parameters":{
                 "type":"object",
                 "properties":{
-                    "coordinates":{"type":"array","description":"Array of coordiantes to right click at in [x,y] format"},
+                    "coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"Array of coordiantes to right click at in [x,y] format normalized to 1000x1000 grid."},
                     "wait":{"type":"integer","description":"Time (in sec) to wait after right clicking to get the screenshot.","default":3},
                     "reason":{"type":"string","description":"The reason and function for clicking the button."}
                 },
@@ -46,17 +46,17 @@
         "type":"function",
         "function":{
             "name":"type_text",
-            "description":"Type text into a textbox.",
+            "description":"Type text into a textbox. Don't forget to select to textbox before typing into it.",
             "parameters":{
                 "type":"object",
                 "properties":{
                     "text":{"type":"string","description":"The text to type in the textbox."},
-                    "textbox_coordinates":{"type":"array","description":"The coordinates of the text to to focus before typing into, in [x,y] format normalized to 1000x1000 grid."},
-                    "press_enter":{"type":"boolean","description":"Wheather to press enter key after typing the text.","default":false},
+                    "textbox_coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"The coordinates of the text to to focus if not already, in [x,y] format normalized to 1000x1000 grid.","default":null},
+                    "press_enter":{"type":"boolean","description":"Wheather to press enter key after typing the text.","default":true},
                     "wait":{"type":"integer","description":"The time to wait after typing text.","default":2},
                     "reason":{"type":"string","description":"The reason for typing the text."}
                 },
-                "required":["text","textbox_coordinates","reason"]
+                "required":["text","reason"]
             }
         }
     },
@@ -85,7 +85,7 @@
             "parameters":{
                 "type":"object",
                 "properties":{
-                    "coordinates":{"type":"array","description":"The coordinates to scroll at."},
+                    "coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"The coordinates to scroll at, in [x,y] format normalized to 1000x1000 grid."},
                     "direction_down":{"type":"boolean","description":"The direction to scroll, True mean down and False means up.","default":true},
                     "amount":{"type":"integer","description":"The amount to scroll.", "default":6},
                     "wait":{"type":"integer","description":"Time (in sec) to wait after scrolling to get the screenshot.","default":3},
@@ -107,6 +107,22 @@
                     "return_matches":{"type":"integer","description":"Number of shortcuts matches to return.","default":4}
                 },
                 "required":["query"]
+            }
+        }
+    },
+    {
+        "type":"function",
+        "function":{
+            "name":"open_in_chrome",
+            "description":"Open Google Chrome and load a URL in new tab.",
+            "parameters":{
+                "type":"object",
+                "properties":{
+                    "url":{"type":"string","description":"The URL to open in Chrome, such as 'https://www.google.com' or 'youtube.com'."},
+                    "wait":{"type":"integer","description":"Time in seconds to wait after opening the browser.","default":5},
+                    "reason":{"type":"string","description":"The reason for opening Chrome."}
+                },
+                "required":["url","reason"]
             }
         }
     },

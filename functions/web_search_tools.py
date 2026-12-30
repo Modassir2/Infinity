@@ -2,9 +2,16 @@ from classes import config
 import utils
 
 import re
+import sys
 
 import wikipediaapi
 import requests
+if sys.version_info >= (3, 10):
+    from ddgs import DDGS
+    from ddgs.exceptions import DDGSException as SearchException
+else:
+    from duckduckgo_search import DDGS
+    from duckduckgo_search.exceptions import DuckDuckGoSearchException as SearchException
 from curl_cffi import requests as cffi_requests
 from curl_cffi.requests.errors import RequestsError
 from bs4 import BeautifulSoup
@@ -34,7 +41,7 @@ def get_weather(city:str):
         return {
             "role":"tool",
             "name":"get_weather",
-            "content":f"{city} not found!"
+            "content":[{'type': 'input_text', 'text': f'{city} not found!'}]
         }
     
     latitude=geo_response['results'][0]['latitude']
@@ -52,7 +59,7 @@ def get_weather(city:str):
     return {
         "role":"tool",
         "name":"get_weather",
-        "content":f"Time: {utils.get_datetime()}\nTemperature:{temp}°C\nWindspeed: {wind}\nWind Direction: {wind_dir}\nIs Day: {is_day}\nWeather Code: {code}"
+        "content":[{'type': 'input_text', 'text': f'Time: {utils.get_datetime()}\nTemperature:{temp}°C\nWindspeed: {wind}\nWind Direction: {wind_dir}\nIs Day: {is_day}\nWeather Code: {code}'}]
     }
 
 def wiki_search(query:str, offset:int=4000) -> dict:
@@ -69,60 +76,51 @@ def wiki_search(query:str, offset:int=4000) -> dict:
         return {
             "role":"tool",
             "name":"wiki_search",
-            "content":f"An error occured while searching: {e}"
+            "content":[{'type': 'input_text', 'text': f'An error occured while searching: {e}'}]
         }
 
     if not page.exists():
         return {
             "role":"tool",
             "name":"wiki_search",
-            "content":f"No Wikipedia page found for query: '{query}'. Try another keyword."
+            "content":[{'type': 'input_text', 'text': f"No Wikipedia page found for query: '{query}'. Try another keyword."}]
         }
     return {
         "role":"tool",
         "name":"wiki_search",
-        "content":[{"type":"text","text":f"# {page.title}\n## Summary: {page.summary[:2000]+'...' if len(page.summary)>2000 else page.summary}\n## Full_content: {page.text[:offset]+'...' if len(page.text)>offset else page.text}\n\nURL: {page.fullurl}"}]
+        "content":[{'type': 'input_text', 'text': f"# {page.title}\n## Summary: {(page.summary[:2000] + '...' if len(page.summary) > 2000 else page.summary)}\n## Full_content: {(page.text[:offset] + '...' if len(page.text) > offset else page.text)}\n\nURL: {page.fullurl}"}]
     }
 
 def web_search(query:str,n_result:int=5):
-    url=config.searx_url
     retry = config.n_retry
-    if not url:
-        return {"role":"tool","name":"web_search","content":"User has not setup web_search in `config.json`! Ask user to setup this if required."}
-    params={"q":query,"format":"json","pageno":1}
+    last_error = "no search attempt was made"
     for attempt in range(1,retry+1):
         try:
-            response = requests.get(
-                f"{url.rstrip('/')}/search", params=params, timeout=15
-            )
-            response.raise_for_status()
-            data = response.json()
+            with DDGS(timeout=15) as ddgs:
+                raw_results = list(ddgs.text(query, max_results=n_result))
             break
-        except requests.RequestException as e:
-            utils.log(level="ERROR",line=f"Error in web_search() attempt({attempt}/{retry}) [Line 134] [{e}]");data=None
+        except SearchException as e:
+            last_error = str(e)
+            utils.log(level="ERROR",line=f"Error in web_search() attempt({attempt}/{retry}) [{e}]")
     else:
-        return {"role":"tool","name":"web_search","content":f"An Error Occured while searching"}
-    raw_results = data.get("results", [])
+        return {
+            "role":"tool",
+            "name":"web_search",
+            "content":[{'type': 'input_text', 'text': f'DuckDuckGo search failed after {retry} attempt(s): {last_error}'}]
+        }
     if not raw_results:
-        return {"role":"tool","name":"web_search","content":f"No Results for {query}"}
-    #Filtering by threshold score
+        return {"role":"tool","name":"web_search","content":[{'type': 'input_text', 'text': f'No Results for {query}'}]}
+
     filtered_results = []
     for result in raw_results:
-        score = result.get("score", 0.0)
         filtered_results.append(
             {
                 "title": result.get("title"),
-                "url": result.get("url"),
-                "snippet": result.get("content"),
-                "score": score,
-                "engine": result.get("engine"),
+                "url": result.get("href"),
+                "snippet": result.get("body"),
             }
         )
-
-        if len(filtered_results) >= n_result:
-            break
-
-    return {"role":"tool","name":"web_search","content":str(filtered_results)}
+    return {"role":"tool","name":"web_search","content":[{'type': 'input_text', 'text': filtered_results}]}
 
 def fetch_url_content(url: str,max_characters:int=config.max_chrs):
     retry = config.n_retry
@@ -150,12 +148,12 @@ def fetch_url_content(url: str,max_characters:int=config.max_chrs):
             cleaned_text = re.sub(r"\s+", " ", text).strip()
             if len(cleaned_text)>max_characters:
                 cleaned_text = cleaned_text[:max_characters] + '...'
-            return {"role":"tool","name":"fetch_url_content","content":f"{cleaned_text}"}
+            return {"role":"tool","name":"fetch_url_content","content":[{'type': 'input_text', 'text': f'{cleaned_text}'}]}
 
         except RequestsError as e:
             utils.log(level="ERROR",line=f"Failed to fetch content from {url} attempt ({attempt}/{retry}); {e}")
     else:
-        return {"role":"tool","name":"fetch_url_content","content":f"Failed to fetch content from {url}"}
+        return {"role":"tool","name":"fetch_url_content","content":[{'type': 'input_text', 'text': f'Failed to fetch content from {url}'}]}
 
 web_search_tool_map = {
     "get_weather":get_weather,
