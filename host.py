@@ -123,12 +123,9 @@ def pending_images():
 def add_prompt_to_history(prompt):
     pending = getattr(backend, "msg", "")
     # (/clear in main.py can leave a dict in backend.msg - only a list means real attachments)
-    if isinstance(pending, list) and pending:
-        content = list(pending)
-        content.append({"type": "input_text", "text": prompt})
-    else:
-        content = prompt
-    history.history.append({"role": "user", "content": content})
+    content = list(pending) if isinstance(pending, list) and pending else []
+    content.append({"type": "input_text", "text": prompt})
+    history.history.append({"type": "message", "role": "user", "content": content})
     history.run_tool_turns = 0
     backend.msg = ""
 

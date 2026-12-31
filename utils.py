@@ -296,7 +296,7 @@ def load_history():
         messages = []
     system_message = next(
         (message for message in messages if message.get("role") == "system"),
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": SYSTEM_PROMPT}]},
     )
     conversation = [
         message for message in messages
@@ -307,7 +307,7 @@ def load_history():
 def save_history(history: list):
     system_message = next(
         (message for message in history if message.get("role") == "system"),
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": SYSTEM_PROMPT}]},
     )
     conversation = [
         message for message in history

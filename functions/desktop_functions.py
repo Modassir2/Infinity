@@ -120,8 +120,8 @@ def generate_feedback(action: str,img_b64: str):
     The red cross is the coordinates where the user clicked at to complete the action. If the click was at wrong coordinates then tell the user to correct the coordinates. (for eg. You clicked at wroing coordinates / You clicked on file explorer icon mistakenly etc).
     If the action is compeleted successfuly then validate the action (for eg. You successfully opened xyz app.), no explanations required."""
     messages = [
-        {"role":"system","content":sys_prompt},
-        {"role":"user","content":[{"type":"input_text","text":f"Action: {action}"},{"type":"input_image","image_url":img_b64}]}
+        {"type":"message","role":"system","content":[{"type":"input_text","text":sys_prompt}]},
+        {"type":"message","role":"user","content":[{"type":"input_text","text":f"Action: {action}"},{"type":"input_image","image_url":img_b64}]}
     ]
     response = config.client.responses.create(
         model=config.model,

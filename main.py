@@ -142,8 +142,9 @@ def clear_context(message:str):
     history.history.extend(
         [
             {
+                "type": "message",
                 "role": "user",
-                "content": "Continue with the task as per the previous agent (if no tasks / all tasks completed then inform me so)."
+                "content": [{"type": "input_text", "text": "Continue with the task as per the previous agent (if no tasks / all tasks completed then inform me so)."}]
             },
             {
                 "type": "message",
@@ -198,8 +199,9 @@ def generate():
     if history.tokens >= (config.ctx_token-config.buffer_token):
         history.history.append(
             {
+                "type": "message",
                 "role": "user",
-                "content": f"Critical Warning! Token Limit is near {history.tokens}/{config.ctx_token}({history.tokens/config.ctx_token*100}%). `clear_context` as soon as possible\n{utils.CLEAR_CONTEXT_PROMPT}"
+                "content": [{"type": "input_text", "text": f"Critical Warning! Token Limit is near {history.tokens}/{config.ctx_token}({history.tokens/config.ctx_token*100}%). `clear_context` as soon as possible\n{utils.CLEAR_CONTEXT_PROMPT}"}]
             }
         )
     utils.save_history(history.history)
@@ -469,16 +471,16 @@ def run_command(command: str):
             response = config.client.responses.create(
                 model=config.model,
                 input=[
-                    {"role":"system","content":f"You are a expert token truncation system model. Output only a message summarizing the given chat. {utils.CLEAR_CONTEXT_PROMPT}"},
-                    {"role":"user","content":f"Truncate the following chat:\n{chat_logs}"},
+                    {"type":"message","role":"system","content":[{"type":"input_text","text":f"You are a expert token truncation system model. Output only a message summarizing the given chat. {utils.CLEAR_CONTEXT_PROMPT}"}]},
+                    {"type":"message","role":"user","content":[{"type":"input_text","text":f"Truncate the following chat:\n{chat_logs}"}]},
                 ],
                 extra_body={"chat_template_kwargs": {"enable_thinking": False}},
             )
             record_response_usage(response)
             output = response.output_text
             history.history = [
-                {"role": "system", "content": utils.SYSTEM_PROMPT},
-                {"role": "user", "content": "Truncate this conversation."},
+                {"type": "message", "role": "system", "content": [{"type": "input_text", "text": utils.SYSTEM_PROMPT}]},
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Truncate this conversation."}]},
                 {
                     "type": "message",
                     "role": "assistant",
@@ -528,7 +530,7 @@ def run_command(command: str):
     elif command_name == '/help':
         feedback= help_text
     elif command_name == '/del':
-        history.history = [{"role":"system","content":utils.SYSTEM_PROMPT}]
+        history.history = [{"type":"message","role":"system","content":[{"type":"input_text","text":utils.SYSTEM_PROMPT}]}]
         history.run_tool_turns = 0
         history.update_sys_prompt()
         utils.save_history(history.history)
@@ -654,8 +656,8 @@ def confirm_tool_action(name: str, args: dict):
 
 def save_workflow(name:str):
     msg = [item.copy() for item in history.history]
-    msg[0] = {**msg[0], "content": utils.WORKFLOW_PROMPT}
-    msg.append({"role":"user","content":f"Save the task you just did(i.e {name}) as a workflow for future reference."})
+    msg[0] = {**msg[0], "content": [{"type": "input_text", "text": utils.WORKFLOW_PROMPT}]}
+    msg.append({"type":"message","role":"user","content":[{"type":"input_text","text":f"Save the task you just did(i.e {name}) as a workflow for future reference."}]})
     workflow_tools = [
         {
             "type":"function",
@@ -936,10 +938,9 @@ if __name__=="__main__":
                     continue
                 #prompt = prompt + f"\nTimestamp: {utils.get_datetime()}"
                 if not msg:
-                    msg = prompt
-                else:
-                    msg.append({"type": "input_text", "text": prompt})
-                history.history.append({"role":"user","content":msg})
+                    msg = []
+                msg.append({"type": "input_text", "text": prompt})
+                history.history.append({"type":"message","role":"user","content":msg})
                 history.run_tool_turns = 0
                 msg=""
                 console.print()

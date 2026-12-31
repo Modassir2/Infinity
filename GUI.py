@@ -2402,12 +2402,9 @@ class ChatBoxApp(GlassWindow):
     def _add_prompt_to_history(self, prompt):
         pending = getattr(backend, "msg", "")
         # (/clear in main.py can leave a dict in backend.msg - only a list means real attachments)
-        if isinstance(pending, list) and pending:
-            content = list(pending)
-            content.append({"type": "input_text", "text": prompt})
-        else:
-            content = prompt
-        history.history.append({"role": "user", "content": content})
+        content = list(pending) if isinstance(pending, list) and pending else []
+        content.append({"type": "input_text", "text": prompt})
+        history.history.append({"type": "message", "role": "user", "content": content})
         history.run_tool_turns = 0
         backend.msg = ""
 
@@ -2456,7 +2453,7 @@ class ChatBoxApp(GlassWindow):
                 return
             texts, self._steering[:] = list(self._steering), []
         for text in texts:
-            history.history.append({"role": "user", "content": text})
+            history.history.append({"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]})
         if texts:
             history.run_tool_turns = 0
             utils.save_history(history.history)

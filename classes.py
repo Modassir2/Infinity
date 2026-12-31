@@ -119,13 +119,16 @@ class History:
         self.tokens = 0
         self.timer=False
     def update_sys_prompt(self):
-        self.history[0]["content"] = utils.SYSTEM_PROMPT.format(
-            tool_set=tools.tool_set,
-            instructions=self.instructions,
-            system_memory=utils.read_memory(),
-            dt=f"Current Date and Time: {utils.get_date()}",
-            scratchpad_notes=utils.read_scratchpad_notes()
-        )
+        self.history[0]["content"] = [{
+            "type": "input_text",
+            "text": utils.SYSTEM_PROMPT.format(
+                tool_set=tools.tool_set,
+                instructions=self.instructions,
+                system_memory=utils.read_memory(),
+                dt=f"Current Date and Time: {utils.get_date()}",
+                scratchpad_notes=utils.read_scratchpad_notes()
+            ),
+        }]
     def update(self, total_tokens: int):
         self.tokens = total_tokens
     def print_tokens(self,console:Console):
@@ -180,7 +183,7 @@ class History:
         if len(assistant_msgs)>=3:
             a,b,c=assistant_msgs[-3:]
             if a==b==c:
-                self.history.append({"role":"user","content":"You are stuck in a loop, you have been looping for the last 3 turns."})
+                self.history.append({"type":"message","role":"user","content":[{"type":"input_text","text":"You are stuck in a loop, you have been looping for the last 3 turns."}]})
     def start_timer(self,live:Live,text:str,color:str="cyan"):
         #if not self.timer:
         def run_timer():
