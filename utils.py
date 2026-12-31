@@ -222,6 +222,9 @@ def load_schema(name:str):
         schema = json.load(file)
     return schema
 
+with open(r'.\\global_tools.json',encoding='utf-8') as f:
+    global_tools=json.load(f)
+
 def load_config(path:str=r".\config.json"):
     with open(path,'r',encoding='utf-8') as file:
         return json.load(file)
