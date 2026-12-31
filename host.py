@@ -116,7 +116,7 @@ def history_items():
 def pending_images():
     pending = getattr(backend, "msg", "")
     if isinstance(pending, list):
-        return sum(1 for x in pending if isinstance(x, dict) and x.get("type") == "image_url")
+        return sum(1 for x in pending if isinstance(x, dict) and x.get("type") == "input_image")
     return 0
 
 
@@ -125,7 +125,7 @@ def add_prompt_to_history(prompt):
     # (/clear in main.py can leave a dict in backend.msg - only a list means real attachments)
     if isinstance(pending, list) and pending:
         content = list(pending)
-        content.append({"type": "text", "text": prompt})
+        content.append({"type": "input_text", "text": prompt})
     else:
         content = prompt
     history.history.append({"role": "user", "content": content})
@@ -209,7 +209,12 @@ def _process_prompt_inner(prompt, stop_event, emit):
 
         if stop_event.is_set():
             if last and not stream_completed:
-                history.history.append({"role": "assistant", "content": last})
+                history.history.append({
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": last}],
+                })
             history.user_turn = True
             utils.save_history(history.history)
             return
@@ -290,7 +295,7 @@ def api_upload():
                 pass
         if not isinstance(backend.msg, list):
             backend.msg = []
-        backend.msg.append({"type": "image_url", "image_url": {"url": url}})
+        backend.msg.append({"type": "input_image", "image_url": url})
         added += 1
     return jsonify(added=added, images=pending_images())
 

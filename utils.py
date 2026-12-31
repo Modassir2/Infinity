@@ -273,7 +273,7 @@ def _read_history_file(path: str):
         data = json.load(file)
     if not isinstance(data, list):
         raise ValueError(f"History file must contain a JSON array: {path}")
-    return normalize_history(data)
+    return data
 
 def get_base64_url(path:str):
     with open(path,'rb') as f:
@@ -305,168 +305,17 @@ def load_history():
     return [system_message, *conversation]
 
 def save_history(history: list):
-    messages = normalize_history(history)
     system_message = next(
-        (message for message in messages if message.get("role") == "system"),
+        (message for message in history if message.get("role") == "system"),
         {"role": "system", "content": SYSTEM_PROMPT},
     )
     conversation = [
-        message for message in messages
+        message for message in history
         if message.get("role") != "system"
     ]
     with _HISTORY_LOCK:
         _atomic_write_json(HISTORY_PATH, [system_message, *conversation])
 
-def _responses_content(content, role):
-    if content is None or isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return json.dumps(content, ensure_ascii=False)
-
-    parts = []
-    assistant_text = []
-    for part in content:
-        if isinstance(part, str):
-            if role == "assistant":
-                assistant_text.append(part)
-            else:
-                parts.append({"type": "input_text", "text": part})
-        elif isinstance(part, dict):
-            part_type = part.get("type")
-            if part_type in ("text", "input_text", "output_text"):
-                text = part.get("text", "")
-                if role == "assistant":
-                    assistant_text.append(text)
-                else:
-                    parts.append({"type": "input_text", "text": text})
-            elif part_type in ("image_url", "input_image") or "image_url" in part:
-                image_url = part.get("image_url")
-                if isinstance(image_url, dict):
-                    image_url = image_url.get("url")
-                if image_url:
-                    if role == "assistant":
-                        assistant_text.append("[Image]")
-                    else:
-                        parts.append({"type": "input_image", "image_url": image_url})
-            else:
-                text = json.dumps(part, ensure_ascii=False)
-                if role == "assistant":
-                    assistant_text.append(text)
-                else:
-                    parts.append({"type": "input_text", "text": text})
-    return "".join(assistant_text) if role == "assistant" else parts
-
-def normalize_history(messages):
-    """Convert persisted chat-completions history to Responses API input items."""
-    normalized = []
-    for message in messages:
-        if not isinstance(message, dict):
-            continue
-        role = message.get("role")
-
-        if role == "tool":
-            call_id = message.get("tool_call_id")
-            content = message.get("content")
-            if call_id:
-                if isinstance(content, list):
-                    text = "\n".join(
-                        str(part.get("text", "")) if isinstance(part, dict) and "text" in part
-                        else "[Image output omitted; function-call outputs support text only.]"
-                        if isinstance(part, dict) and (
-                            part.get("type") in ("image_url", "input_image") or "image_url" in part
-                        )
-                        else str(part)
-                        for part in content
-                    )
-                else:
-                    text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
-                normalized.append({
-                    "type": "function_call_output",
-                    "call_id": call_id,
-                    "output": [{"type": "input_text", "text": text}],
-                })
-            else:
-                text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
-                normalized.append({
-                    "role": "user",
-                    "content": f"Tool result ({message.get('name', 'tool')}): {text}",
-                })
-            continue
-
-        if message.get("type") == "function_call":
-            normalized.append({
-                key: message[key]
-                for key in ("type", "id", "call_id", "name", "arguments", "status")
-                if key in message
-            })
-            continue
-        if message.get("type") == "reasoning":
-            normalized.append({
-                key: message[key]
-                for key in ("type", "id", "summary", "content", "encrypted_content", "status")
-                if key in message
-            })
-            continue
-        if message.get("type") == "message" and role == "assistant":
-            normalized.append({
-                key: message[key]
-                for key in ("type", "id", "role", "content", "status", "phase")
-                if key in message
-            })
-            continue
-        if message.get("type") == "function_call_output":
-            output = message.get("output", "")
-            if not isinstance(output, list):
-                output = [{"type": "input_text", "text": str(output)}]
-            else:
-                output = [
-                    {
-                        "type": "input_text",
-                        "text": str(part.get("text", ""))
-                        if isinstance(part, dict) and "text" in part
-                        else "[Image output omitted; function-call outputs support text only.]"
-                        if isinstance(part, dict) and (
-                            part.get("type") in ("image_url", "input_image") or "image_url" in part
-                        )
-                        else str(part),
-                    }
-                    for part in output
-                ]
-            normalized.append({**message, "output": output})
-            continue
-
-        if role not in ("system", "developer", "user", "assistant"):
-            continue
-        content = _responses_content(message.get("content"), role)
-        if content is not None:
-            normalized.append({"role": role, "content": content})
-
-        for tool_call in message.get("tool_calls") or []:
-            function = tool_call.get("function") or {}
-            normalized.append({
-                "type": "function_call",
-                "call_id": tool_call.get("id", ""),
-                "name": function.get("name", ""),
-                "arguments": function.get("arguments", "{}"),
-            })
-    return normalized
-
-def responses_tools(tools):
-    """Convert Chat Completions function-tool schemas to Responses API schemas."""
-    responses_tools_list = []
-    for tool in tools or []:
-        function = tool.get("function", {})
-        if tool.get("type") == "function" and function:
-            responses_tools_list.append({
-                "type": "function",
-                "name": function["name"],
-                "description": function.get("description", ""),
-                "parameters": function.get("parameters", {"type": "object", "properties": {}}),
-            })
-        else:
-            responses_tools_list.append(tool)
-    return responses_tools_list
-    
 def read_memory():
     try:
         with open(r'.\data\memory.md','r',encoding='utf-8') as file:

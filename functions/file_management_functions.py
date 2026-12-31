@@ -130,39 +130,39 @@ def resolve_path(path:str):
 def read_metadata(path:str):
     check=check_path(path)
     if not check["status"]:
-        return {"role":"tool","name":"read_metadata","content":[{'type': 'input_text', 'text': str(check['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check['message'])}]}
     full_path=resolve_path(path)
     if not os.path.exists(full_path):
-        return {"role":"tool","name":"read_metadata","content":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
     try:
         metadata = os.stat(full_path)
-        return {"role":"tool","name":"read_metadata","content":[{'type': 'input_text', 'text': str({'path': full_path, 'type': 'directory' if os.path.isdir(full_path) else 'file', 'size_bytes': metadata.st_size, 'created_timestamp': metadata.st_ctime, 'modified_timestamp': metadata.st_mtime, 'accessed_timestamp': metadata.st_atime, 'permissions': metadata.st_mode})}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str({'path': full_path, 'type': 'directory' if os.path.isdir(full_path) else 'file', 'size_bytes': metadata.st_size, 'created_timestamp': metadata.st_ctime, 'modified_timestamp': metadata.st_mtime, 'accessed_timestamp': metadata.st_atime, 'permissions': metadata.st_mode})}]}
     except Exception as e:
-        return {"role":"tool","name":"read_metadata","content":[{'type': 'input_text', 'text': f'An error occurred while reading metadata; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while reading metadata; {e}'}]}
 
 def read_image(path: str):
     ok, message = _validate_file(path)
     if not ok:
-        return {"role": "tool", "name": "read_image", "content": [{'type': 'input_text', 'text': message}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': message}]}
 
     ext = os.path.splitext(message)[1].lower()
     if ext not in IMAGE_EXTENSIONS:
-        return {"role": "tool", "name": "read_image", "content": [{'type': 'input_text', 'text': f"Unsupported image type: {ext.lstrip('.') or 'unknown'}; only png, jpg, and jpeg are supported."}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f"Unsupported image type: {ext.lstrip('.') or 'unknown'}; only png, jpg, and jpeg are supported."}]}
 
     try:
         with Image.open(message) as img:
             image_format = img.format or ext.lstrip(".").upper()
             width, height = img.size
             img.verify()
-        return {"role": "tool", "name": "read_image", "content": [{'type': 'input_text', 'text': f"Image verified: {width}x{height} {image_format}. The configured endpoint only accepts text in tool outputs, so image pixels were not sent."}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f"Image verified: {width}x{height} {image_format}. The configured endpoint only accepts text in tool outputs, so image pixels were not sent."}]}
     except Exception as exc:
-        return {"role": "tool", "name": "read_image", "content": [{'type': 'input_text', 'text': f'Failed to read image: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Failed to read image: {exc}'}]}
 
 
 def read_plain_text(path: str, start_line: int = 1, end_line: int = 100, max_lines: int = 100):
     ok, message = _validate_file(path)
     if not ok:
-        return {"role": "tool", "name": "read_plain_text", "content": [{'type': 'input_text', 'text': message}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': message}]}
 
     try:
         max_lines = _bounded_limit(max_lines, "max_lines", MAX_TEXT_LINES)
@@ -170,24 +170,24 @@ def read_plain_text(path: str, start_line: int = 1, end_line: int = 100, max_lin
         content = _read_text_file(message, start_line=start_line, end_line=effective_end_line)
         if effective_end_line < end_line:
             content += f"\n...[truncated to {max_lines} lines]"
-        return {"role": "tool", "name": "read_plain_text", "content": [{'type': 'input_text', 'text': content or 'File is empty.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': content or 'File is empty.'}]}
     except ValueError as exc:
-        return {"role": "tool", "name": "read_plain_text", "content": [{'type': 'input_text', 'text': f'Invalid line range or result limit: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Invalid line range or result limit: {exc}'}]}
     except UnicodeDecodeError:
-        return {"role": "tool", "name": "read_plain_text", "content": [{'type': 'input_text', 'text': f'Could not decode file as UTF-8 text: {path}. Use a specialized reader for binary files.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Could not decode file as UTF-8 text: {path}. Use a specialized reader for binary files.'}]}
     except Exception as exc:
-        return {"role": "tool", "name": "read_plain_text", "content": [{'type': 'input_text', 'text': f'Failed to read text file: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Failed to read text file: {exc}'}]}
 
 
 def read_csv(path: str, max_rows: int = 50):
     ok, message = _validate_file(path)
     if not ok:
-        return {"role": "tool", "name": "read_csv", "content": [{'type': 'input_text', 'text': message}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': message}]}
 
     try:
         max_rows = _bounded_limit(max_rows, "max_rows", MAX_CSV_ROWS)
     except ValueError as exc:
-        return {"role": "tool", "name": "read_csv", "content": [{'type': 'input_text', 'text': f'Invalid row limit: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Invalid row limit: {exc}'}]}
 
     try:
         with open(message, "r", encoding="utf-8-sig", newline="", errors="replace") as handle:
@@ -198,7 +198,7 @@ def read_csv(path: str, max_rows: int = 50):
             rows = list(islice(reader, max_rows + 1))
 
         if not rows:
-            return {"role": "tool", "name": "read_csv", "content": [{'type': 'input_text', 'text': 'CSV file is empty.'}]}
+            return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'CSV file is empty.'}]}
 
         has_more = len(rows) > max_rows
         visible_rows = rows[:max_rows]
@@ -216,28 +216,28 @@ def read_csv(path: str, max_rows: int = 50):
 
         if has_more:
             table_lines.append(f"...[truncated to {max_rows} rows]")
-        return {"role": "tool", "name": "read_csv", "content": [{'type': 'input_text', 'text': '\n'.join(table_lines)}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': '\n'.join(table_lines)}]}
     except Exception as exc:
-        return {"role": "tool", "name": "read_csv", "content": [{'type': 'input_text', 'text': f'Failed to read CSV: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Failed to read CSV: {exc}'}]}
 
 
 def find_in_file(path: str, query: str, case_sensitive: bool = False, max_matches: int = 20):
     ok, message = _validate_file(path)
     if not ok:
-        return {"role": "tool", "name": "find_in_file", "content": [{'type': 'input_text', 'text': message}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': message}]}
 
     if query is None or str(query).strip() == "":
-        return {"role": "tool", "name": "find_in_file", "content": [{'type': 'input_text', 'text': 'Search query cannot be empty.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'Search query cannot be empty.'}]}
 
     try:
         max_matches = _bounded_limit(max_matches, "max_matches", MAX_MATCHES)
     except ValueError as exc:
-        return {"role": "tool", "name": "find_in_file", "content": [{'type': 'input_text', 'text': f'Invalid match limit: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Invalid match limit: {exc}'}]}
 
     try:
         text = _read_text_file(message, start_line=1, end_line=10**7)
     except Exception as exc:
-        return {"role": "tool", "name": "find_in_file", "content": [{'type': 'input_text', 'text': f'Failed to read file for search: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Failed to read file for search: {exc}'}]}
 
     search_query = str(query)
     matches = []
@@ -253,35 +253,35 @@ def find_in_file(path: str, query: str, case_sensitive: bool = False, max_matche
             matches.append(f"{line_number}: {line.rstrip()}")
 
     if not matches:
-        return {"role": "tool", "name": "find_in_file", "content": [{'type': 'input_text', 'text': f'No matches found for: {search_query}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'No matches found for: {search_query}'}]}
 
     if has_more:
         matches.append(f"...[truncated to {max_matches} matches]")
-    return {"role": "tool", "name": "find_in_file", "content": [{'type': 'input_text', 'text': '\n'.join(matches)}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': '\n'.join(matches)}]}
 
 
 def read_json(path: str):
     ok, message = _validate_file(path)
     if not ok:
-        return {"role": "tool", "name": "read_json", "content": [{'type': 'input_text', 'text': message}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': message}]}
 
     try:
         with open(message, "r", encoding="utf-8", errors="replace") as handle:
             content = json.load(handle)
-        return {"role": "tool", "name": "read_json", "content": [{'type': 'input_text', 'text': _normalize_text(content)}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': _normalize_text(content)}]}
     except Exception as exc:
-        return {"role": "tool", "name": "read_json", "content": [{'type': 'input_text', 'text': f'Failed to read JSON: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Failed to read JSON: {exc}'}]}
 
 
 def read_docx(path: str, max_paragraphs: int = 100):
     ok, message = _validate_file(path)
     if not ok:
-        return {"role": "tool", "name": "read_docx", "content": [{'type': 'input_text', 'text': message}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': message}]}
 
     try:
         max_paragraphs = _bounded_limit(max_paragraphs, "max_paragraphs", MAX_DOCX_PARAGRAPHS)
     except ValueError as exc:
-        return {"role": "tool", "name": "read_docx", "content": [{'type': 'input_text', 'text': f'Invalid paragraph limit: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Invalid paragraph limit: {exc}'}]}
 
     try:
         document = DocxDocument(message)
@@ -295,20 +295,20 @@ def read_docx(path: str, max_paragraphs: int = 100):
         content = "\n".join(paragraphs[:max_paragraphs]) if paragraphs else "Document is empty."
         if has_more:
             content += f"\n...[truncated to {max_paragraphs} paragraphs]"
-        return {"role": "tool", "name": "read_docx", "content": [{'type': 'input_text', 'text': content}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': content}]}
     except Exception as exc:
-        return {"role": "tool", "name": "read_docx", "content": [{'type': 'input_text', 'text': f'Failed to read DOCX: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Failed to read DOCX: {exc}'}]}
 
 def read_pdf(path: str, page: int = 1):
     ok, message = _validate_file(path)
     if not ok:
-        return {"role": "tool", "name": "read_pdf", "content": [{'type': 'input_text', 'text': message}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': message}]}
 
     try:
         with pymupdf.open(message) as document:
             total_pages = len(document)
             if total_pages == 0:
-                return {"role": "tool", "name": "read_pdf", "content": [{'type': 'input_text', 'text': 'PDF has no readable pages.'}]}
+                return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'PDF has no readable pages.'}]}
 
             page_number = max(1, min(int(page), total_pages))
             page_text = document[page_number - 1].get_text("text").strip()
@@ -317,12 +317,10 @@ def read_pdf(path: str, page: int = 1):
                 "The configured endpoint only accepts text in tool outputs, so a rendered page image cannot be sent."
             )
             return {
-                "role": "tool",
-                "name": "read_pdf",
-                "content": [{'type': 'input_text', 'text': output}],
+                "type": "function_call_output", "output": [{'type': 'input_text', 'text': output}],
             }
     except Exception as exc:
-        return {"role": "tool", "name": "read_pdf", "content": [{'type': 'input_text', 'text': f'Failed to read PDF: {exc}'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Failed to read PDF: {exc}'}]}
 
 #==================WRITE====================
 ##Directory Management
@@ -330,74 +328,74 @@ def make_dir(path:str,exist_ok:bool=True):
     full_path=resolve_path(path)
     check=check_path(path)
     if not check["status"]:
-        return {"role":"tool","name":"make_dir","content":[{'type': 'input_text', 'text': str(check['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check['message'])}]}
     try:
         os.makedirs(full_path,exist_ok=exist_ok)
-        return {"role":"tool","name":"make_dir","content":[{'type': 'input_text', 'text': f'Successfully made directory: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully made directory: {path}'}]}
     except Exception as e:
         #utils.log(line=f"Error in making dir; {e}",level="WARN")
-        return {"role":"tool","name":"make_dir","content":[{'type': 'input_text', 'text': f'An error occured while making directory; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occured while making directory; {e}'}]}
 
 def delete_dir(path:str,recursive:bool=False):
     check=check_path(path)
     if not check["status"]:
-        return {"role":"tool","name":"delete_dir","content":[{'type': 'input_text', 'text': str(check['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check['message'])}]}
     full_path = resolve_path(path)
     if not os.path.exists(full_path):
-        return {"role":"tool","name":"delete_dir","content":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
     try:
         if recursive:
             shutil.rmtree(full_path)
         else:
             os.rmdir(full_path)
-        return {"role":"tool","name":"delete_dir","content":[{'type': 'input_text', 'text': f'Successfully deleted directory: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully deleted directory: {path}'}]}
     except Exception as e:
-        return {"role":"tool","name":"delete_dir","content":[{'type': 'input_text', 'text': f'An error occurred while deleting directory; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while deleting directory; {e}'}]}
 
 def list_dir(path:str, max_results:int=100):
     try:
         max_results = _bounded_limit(max_results, "max_results", MAX_DIRECTORY_RESULTS)
     except ValueError as exc:
-        return {"role":"tool","name":"list_dir","content":[{'type': 'input_text', 'text': str(exc)}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(exc)}]}
     if not os.path.exists(path):
-        return {"role":"tool","name":"list_dir","content":[{'type': 'input_text', 'text': f'Path does not exist: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {path}'}]}
     items = sorted(os.listdir(path), key=str.casefold)
     has_more = len(items) > max_results
     items = items[:max_results]
     note = f" (showing first {max_results})" if has_more else ""
-    return {"role":"tool","name":"list_dir","content":[{'type': 'input_text', 'text': f'Items in Directory{note}: {items}'}]}
+    return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Items in Directory{note}: {items}'}]}
 
 def rename_dir(path:str, new_path:str):
     check_old=check_path(path)
     check_new=check_path(new_path)
     if not check_old["status"]:
-        return {"role":"tool","name":"rename_dir","content":[{'type': 'input_text', 'text': str(check_old['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check_old['message'])}]}
     if not check_new["status"]:
-        return {"role":"tool","name":"rename_dir","content":[{'type': 'input_text', 'text': str(check_new['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check_new['message'])}]}
     full_old_path = resolve_path(path)
     full_new_path = resolve_path(new_path)
     if not os.path.exists(full_old_path):
-        return {"role":"tool","name":"rename_dir","content":[{'type': 'input_text', 'text': f'Path does not exist: {full_old_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {full_old_path}'}]}
     try:
         os.rename(full_old_path, full_new_path)
-        return {"role":"tool","name":"rename_dir","content":[{'type': 'input_text', 'text': f'Successfully renamed directory: {path} -> {new_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully renamed directory: {path} -> {new_path}'}]}
     except Exception as e:
-        return {"role":"tool","name":"rename_dir","content":[{'type': 'input_text', 'text': f'An error occurred while renaming directory; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while renaming directory; {e}'}]}
 
 def set_base_dir(abs_path:str):
     global BASE_DIR
     BASE_DIR = abs_path
-    return {"role":"tool","name":"set_base_dir","content":[{'type': 'input_text', 'text': f'Base Directory set to {BASE_DIR}'}]}
+    return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Base Directory set to {BASE_DIR}'}]}
 
 def search_dir(path:str, pattern:str=None, max_results:int=100, images_only:bool=False, result_order:str="first"):
     try:
         max_results = _bounded_limit(max_results, "max_results", MAX_DIRECTORY_RESULTS)
     except ValueError as exc:
-        return {"role":"tool","name":"search_dir","content":[{'type': 'input_text', 'text': str(exc)}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(exc)}]}
     if result_order not in {"first", "last"}:
-        return {"role":"tool","name":"search_dir","content":[{'type': 'input_text', 'text': "result_order must be 'first' or 'last'."}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': "result_order must be 'first' or 'last'."}]}
     if not os.path.exists(path):
-        return {"role":"tool","name":"search_dir","content":[{'type': 'input_text', 'text': f'Path does not exist: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {path}'}]}
     matches = []
     total_matches = 0
     for root, dirs, files in os.walk(path):
@@ -422,13 +420,13 @@ def search_dir(path:str, pattern:str=None, max_results:int=100, images_only:bool
     if result_order == "first":
         matches = matches[:max_results]
     note = f" (showing {result_order} {max_results})" if has_more else ""
-    return {"role":"tool","name":"search_dir","content":[{'type': 'input_text', 'text': f'Search results{note}: {matches}'}]}
+    return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Search results{note}: {matches}'}]}
 
 ##File management
 def create_file(path:str, content:str=""):
     check=check_path(path)
     if not check["status"]:
-        return {"role":"tool","name":"create_file","content":[{'type': 'input_text', 'text': str(check['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check['message'])}]}
     full_path=resolve_path(path)
     parent_dir = os.path.dirname(full_path)
     if parent_dir and not os.path.exists(parent_dir):
@@ -436,33 +434,33 @@ def create_file(path:str, content:str=""):
     try:
         with open(full_path, 'w', encoding='utf-8') as file:
             file.write(content)
-        return {"role":"tool","name":"create_file","content":[{'type': 'input_text', 'text': f'Successfully created file: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully created file: {path}'}]}
     except Exception as e:
-        return {"role":"tool","name":"create_file","content":[{'type': 'input_text', 'text': f'An error occurred while creating file; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while creating file; {e}'}]}
 
 def patch_file(path:str, old_text:str, new_text:str):
     check=check_path(path)
     if not check["status"]:
-        return {"role":"tool","name":"patch_file","content":[{'type': 'input_text', 'text': str(check['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check['message'])}]}
     full_path=resolve_path(path)
     if not os.path.exists(full_path):
-        return {"role":"tool","name":"patch_file","content":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
     try:
         with open(full_path, 'r', encoding='utf-8') as file:
             content = file.read()
         if old_text not in content:
-            return {"role":"tool","name":"patch_file","content":[{'type': 'input_text', 'text': f'The specified text was not found in file: {path}'}]}
+            return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'The specified text was not found in file: {path}'}]}
         updated_content = content.replace(old_text, new_text, 1)
         with open(full_path, 'w', encoding='utf-8') as file:
             file.write(updated_content)
-        return {"role":"tool","name":"patch_file","content":[{'type': 'input_text', 'text': f'Successfully patched file: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully patched file: {path}'}]}
     except Exception as e:
-        return {"role":"tool","name":"patch_file","content":[{'type': 'input_text', 'text': f'An error occurred while patching file; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while patching file; {e}'}]}
 
 def write_file(path:str, content:str=""):
     check=check_path(path)
     if not check["status"]:
-        return {"role":"tool","name":"write_file","content":[{'type': 'input_text', 'text': str(check['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check['message'])}]}
     full_path=resolve_path(path)
     parent_dir = os.path.dirname(full_path)
     if parent_dir and not os.path.exists(parent_dir):
@@ -470,39 +468,39 @@ def write_file(path:str, content:str=""):
     try:
         with open(full_path, 'w', encoding='utf-8') as file:
             file.write(content)
-        return {"role":"tool","name":"write_file","content":[{'type': 'input_text', 'text': f'Successfully wrote file: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully wrote file: {path}'}]}
     except Exception as e:
-        return {"role":"tool","name":"write_file","content":[{'type': 'input_text', 'text': f'An error occurred while writing file; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while writing file; {e}'}]}
 
 def rename_file(path:str, new_path:str):
     check_old=check_path(path)
     check_new=check_path(new_path)
     if not check_old["status"]:
-        return {"role":"tool","name":"rename_file","content":[{'type': 'input_text', 'text': str(check_old['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check_old['message'])}]}
     if not check_new["status"]:
-        return {"role":"tool","name":"rename_file","content":[{'type': 'input_text', 'text': str(check_new['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check_new['message'])}]}
     full_old_path = resolve_path(path)
     full_new_path = resolve_path(new_path)
     if not os.path.exists(full_old_path):
-        return {"role":"tool","name":"rename_file","content":[{'type': 'input_text', 'text': f'Path does not exist: {full_old_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {full_old_path}'}]}
     try:
         os.rename(full_old_path, full_new_path)
-        return {"role":"tool","name":"rename_file","content":[{'type': 'input_text', 'text': f'Successfully renamed file: {path} -> {new_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully renamed file: {path} -> {new_path}'}]}
     except Exception as e:
-        return {"role":"tool","name":"rename_file","content":[{'type': 'input_text', 'text': f'An error occurred while renaming file; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while renaming file; {e}'}]}
 
 def delete_file(path:str):
     check=check_path(path)
     if not check["status"]:
-        return {"role":"tool","name":"delete_file","content":[{'type': 'input_text', 'text': str(check['message'])}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': str(check['message'])}]}
     full_path=resolve_path(path)
     if not os.path.exists(full_path):
-        return {"role":"tool","name":"delete_file","content":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Path does not exist: {full_path}'}]}
     try:
         os.remove(full_path)
-        return {"role":"tool","name":"delete_file","content":[{'type': 'input_text', 'text': f'Successfully deleted file: {path}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully deleted file: {path}'}]}
     except Exception as e:
-        return {"role":"tool","name":"delete_file","content":[{'type': 'input_text', 'text': f'An error occurred while deleting file; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occurred while deleting file; {e}'}]}
 
 
 file_management_tool_map={

@@ -3,7 +3,7 @@
     "context_length": 32768,
     "buffer_token": 4096,
     "api_key": "moda",
-    "model_id": "qwen3.6_35b_a3b",
+    "model_id": "qwen3.5_4b",
     "primary_monitor": 2,
     "weather_city": "Kolkata",
     "screen_resolution": {

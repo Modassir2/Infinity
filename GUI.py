@@ -2392,7 +2392,7 @@ class ChatBoxApp(GlassWindow):
         pending = getattr(backend, "msg", "")
         n = 0
         if isinstance(pending, list):
-            n = sum(1 for x in pending if isinstance(x, dict) and x.get("type") == "image_url")
+            n = sum(1 for x in pending if isinstance(x, dict) and x.get("type") == "input_image")
         self.chip.set_count(n)
 
     # ---------------- history helpers ----------------
@@ -2404,7 +2404,7 @@ class ChatBoxApp(GlassWindow):
         # (/clear in main.py can leave a dict in backend.msg - only a list means real attachments)
         if isinstance(pending, list) and pending:
             content = list(pending)
-            content.append({"type": "text", "text": prompt})
+            content.append({"type": "input_text", "text": prompt})
         else:
             content = prompt
         history.history.append({"role": "user", "content": content})
@@ -2693,6 +2693,10 @@ class ChatBoxApp(GlassWindow):
                     raise
                 backend.run_lifecycle_hooks("after_run", payload)
         except Exception as err:
+            utils.log(
+                f"Chat request failed: {type(err).__name__}: {err}",
+                level="ERROR",
+            )
             emit("error", str(err) or type(err).__name__)
             emit("failed", None)
         finally:
@@ -2778,7 +2782,12 @@ class ChatBoxApp(GlassWindow):
 
             if stop_event.is_set():
                 if last and not stream_completed:
-                    history.history.append({"role": "assistant", "content": last})
+                    history.history.append({
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": last}],
+                    })
                 history.user_turn = True
                 utils.save_history(history.history)
                 return

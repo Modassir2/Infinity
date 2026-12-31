@@ -58,24 +58,18 @@ def view_screen(mon:int=config.mon):
         base64img=base64.b64encode(img.read()).decode('utf-8')
     image_url = f"data:image/png;base64,{base64img}"
     return {
-        "role":"tool",
-        "name":"view_screen",
-        "content":[{'type': 'input_text', 'text': f"User's screenshot at {utils.get_datetime()}"}, {'type': 'input_text', 'text': '[Image output omitted; function-call outputs support text only.]'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f"User's screenshot at {utils.get_datetime()}"}, {'type': 'input_text', 'text': '[Image output omitted; function-call outputs support text only.]'}]
     }
 
 def update_system_memory(memory:str):
     try:
         utils.write_memory(memory)
         return {
-            "role":"tool",
-            "name":"update_memory",
-            "content":[{'type': 'input_text', 'text': 'Succesfully Written Memory!'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': 'Succesfully Written Memory!'}]
         }
     except Exception as e:
         return {
-            "role":"tool",
-            "name":"update_memory",
-            "content":[{'type': 'input_text', 'text': f'An error occured: {e}'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occured: {e}'}]
         }
 
 def draft_gmail(to:list=None, cc:list=None, bcc:list=None, subject:str=None, body:str=None, wait:int=5):
@@ -97,12 +91,10 @@ def draft_gmail(to:list=None, cc:list=None, bcc:list=None, subject:str=None, bod
         time.sleep(wait)
     if open:
         return {
-            "role": "tool",
-            "name": "draft_gmail",
-            "content": [{'type': 'input_text', 'text': 'Gmail has been drafted successfully. Ask the user to check themselves to make sure and only send when user affirms. Do not send without user confirmation.'}]
+            "type": "function_call_output", "output": [{'type': 'input_text', 'text': 'Gmail has been drafted successfully. Ask the user to check themselves to make sure and only send when user affirms. Do not send without user confirmation.'}]
         }
     else:
-        return {"role": "tool","name": "draft_gmail","content": [{'type': 'input_text', 'text': 'Failed to open the browser to draft Gmail.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'Failed to open the browser to draft Gmail.'}]}
 
 def get_tools(tool_set:str):
     tool_set=tool_set.lower()
@@ -112,18 +104,14 @@ def get_tools(tool_set:str):
     except (FileNotFoundError,KeyError) as e:
         utils.log(line=f"main.py, line 101; error-> {e}")
         return {
-            "role":"tool",
-            "name":"get_tools",
-            "content":[{'type': 'input_text', 'text': f'Invalid Tool Set Name: {tool_set}'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Invalid Tool Set Name: {tool_set}'}]
         }
     tools.tool_set=tool_set
     tools.tool_map=t_map
     tools.tools=t
     history.instructions=tool_set_map[tool_set].get("instructions",None)
     return {
-        "role": "tool",
-        "name": "get_tools",
-        "content": [{'type': 'input_text', 'text': f'Switched tools to {tool_set}'}]
+        "type": "function_call_output", "output": [{'type': 'input_text', 'text': f'Switched tools to {tool_set}'}]
     }
 
 def check_model_endpoint():
@@ -158,15 +146,15 @@ def clear_context(message:str):
                 "content": "Continue with the task as per the previous agent (if no tasks / all tasks completed then inform me so)."
             },
             {
+                "type": "message",
                 "role": "assistant",
-                "content": f"Previous Agent: \n{message}"
+                "status": "completed",
+                "content": [{"type": "output_text", "text": f"Previous Agent: \n{message}"}],
             }
         ]
     )
     return {
-        "role": "tool",
-        "name": "clear_context",
-        "content": [{'type': 'input_text', 'text': 'Cleard context!'}]
+        "type": "function_call_output", "output": [{'type': 'input_text', 'text': 'Cleard context!'}]
     }
 
 
@@ -205,7 +193,6 @@ def generate():
     pending_calls = {}
     reasoning = ""
     history.update_sys_prompt()
-    history.history = utils.normalize_history(history.history)
     history.optimize_history()
     
     if history.tokens >= (config.ctx_token-config.buffer_token):
@@ -216,12 +203,38 @@ def generate():
             }
         )
     utils.save_history(history.history)
+    utils.log(
+        "Responses API input structure: "
+        + json.dumps([
+            {
+                "index": index,
+                "type": item.get("type"),
+                "role": item.get("role"),
+                "keys": sorted(item.keys()),
+                "content": [
+                    {"type": part.get("type"), "keys": sorted(part.keys())}
+                    if isinstance(part, dict) else type(part).__name__
+                    for part in item.get("content", [])
+                ] if isinstance(item.get("content"), list) else type(item.get("content")).__name__,
+                "output": [
+                    {"type": part.get("type"), "keys": sorted(part.keys())}
+                    if isinstance(part, dict) else type(part).__name__
+                    for part in item.get("output", [])
+                ] if isinstance(item.get("output"), list) else type(item.get("output")).__name__,
+            }
+            for index, item in enumerate(history.history)
+        ], ensure_ascii=False),
+        level="DEBUG",
+    )
+    utils.log("Calling responses.create.", level="DEBUG")
+    utils.save_history(history.history)
     response = config.client.responses.create(
         input=history.history,
         model=config.model,
         stream=True,
-        tools=utils.responses_tools(tools.tools),
+        tools=tools.tools,
     )
+    utils.log("responses.create returned a stream.", level="DEBUG")
     for event in response:
         event_type = getattr(event, "type", "")
         is_thinking = False
@@ -253,23 +266,22 @@ def generate():
             tool_call = True
         elif event_type == "response.output_item.done":
             item = event.item
-            if getattr(item, "type", None) == "function_call":
-                item_data = item.model_dump(exclude_none=True)
-                response_items[event.output_index] = utils.normalize_history([item_data])[0]
+            item_data = item.model_dump(exclude_none=True)
+            item_type = item_data.get("type")
+            if item_type == "function_call":
+                response_items[event.output_index] = item_data
                 tool_call = True
-            elif getattr(item, "type", None) == "message":
-                item_data = item.model_dump(exclude_none=True)
+            elif item_type == "message":
                 text = "".join(
                     part.get("text", "")
                     for part in item_data.get("content", [])
                     if part.get("type") == "output_text"
                 )
-                response_items[event.output_index] = utils.normalize_history([item_data])[0]
+                response_items[event.output_index] = item_data
                 if not output:
                     output = text
-            elif getattr(item, "type", None) == "reasoning":
-                item_data = item.model_dump(exclude_none=True)
-                response_items[event.output_index] = utils.normalize_history([item_data])[0]
+            elif item_type == "reasoning":
+                response_items[event.output_index] = item_data
         elif event_type in ("response.completed", "response.incomplete"):
             record_response_usage(event.response)
 
@@ -286,7 +298,12 @@ def generate():
         }
 
     if output and not any(item.get("role") == "assistant" for item in response_items.values()):
-        response_items[-1] = {"role": "assistant", "content": output}
+        response_items[-1] = {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": output}],
+        }
 
     tool_dict = {}
     for _, response_item in sorted(response_items.items()):
@@ -330,7 +347,12 @@ def generate():
                     "call_id": call_id,
                     "output": [{"type": "input_text", "text": limit_message}],
                 })
-            history.history.append({"role": "assistant", "content": limit_message})
+            history.history.append({
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": limit_message}],
+            })
             history.user_turn = True
             utils.save_history(history.history)
             yield {
@@ -409,9 +431,9 @@ def run_command(command: str):
             return "Invalid Path"
         base64url=utils.get_base64_url(path)
         if not msg:
-            msg = [{"type":"image_url","image_url":{"url":base64url}}]
+            msg = [{"type": "input_image", "image_url": base64url}]
         else:
-            msg.append({"type":"image_url","image_url":{"url":base64url}})
+            msg.append({"type": "input_image", "image_url": base64url})
         feedback= f"Image Attached: {path}"
     elif command_name == '/remove_imgs':
         msg = ""
@@ -454,7 +476,16 @@ def run_command(command: str):
             )
             record_response_usage(response)
             output = response.output_text
-            history.history = [{"role":"system","content":utils.SYSTEM_PROMPT},{"role":"user","content":"Truncate this conversation."},{"role":"assistant","content":output}]
+            history.history = [
+                {"role": "system", "content": utils.SYSTEM_PROMPT},
+                {"role": "user", "content": "Truncate this conversation."},
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": output}],
+                },
+            ]
             utils.save_history(history.history)
             feedback= history.return_tokens()
     elif command_name == '/update':
@@ -536,12 +567,11 @@ def execute_tools(tool_dict:dict, permission_callback=None):
             history.history.append(call_item)
         if utils.tool_requires_approval(name):
             if permission_callback is None or not permission_callback(name, args):
-                content = [{"type": "input_text", "text": "User denied this tool action; it was not executed."}]
                 utils.log(f"User denied tool action: {name}", level="INFO")
                 history.history.append({
                     "type": "function_call_output",
                     "call_id": tool_dict[id]["id"],
-                    "output": content,
+                    "output": [{"type": "input_text", "text": "User explicitly denied this tool action; it was not executed. Ask the user to accecpt permission."}],
                 })
                 utils.save_history(history.history)
                 tool_responses.append(f"[Denied:] {name}")
@@ -555,14 +585,15 @@ def execute_tools(tool_dict:dict, permission_callback=None):
             })
             tool_response = tools.tool_map[name](**args) #Tool Execution is here............
             tool_status = "completed"
+            tool_response["call_id"] = tool_dict[id]["id"]
         except Exception as e:
             utils.log(f"Tool {name} failed: {type(e).__name__}: {e}", level="ERROR")
             tool_response = {
-                "role":"tool",
-                "name":name,
-                "content":[{"type":"input_text","text":f"Tool execution failed ({type(e).__name__}): {e}"}]
+                "type":"function_call_output",
+                "call_id": tool_dict[id]["id"],
+                "output":[{"type":"input_text","text":f"Tool execution failed ({type(e).__name__}): {e}"}]
             }
-        content = tool_response["content"]
+        #content = tool_response["content"]
         try:
             run_lifecycle_hooks("after_tool", {
                 "session_id": history.session_id,
@@ -572,22 +603,26 @@ def execute_tools(tool_dict:dict, permission_callback=None):
             })
         except Exception as e:
             utils.log(f"After-tool hook failed for {name}: {type(e).__name__}: {e}", level="ERROR")
-            hook_error = {
-                "type": "input_text",
-                "text": f"After-tool hook failed ({type(e).__name__}): {e}",
-            }
-            content = content + [hook_error] if isinstance(content, list) else [
-                {"type": "input_text", "text": str(content)},
-                hook_error,
-            ]
-        history.history.append({
-            "type": "function_call_output",
-            "call_id": tool_dict[id]["id"],
-            "output": content,
-        })
+            hook_error = f"After-tool hook failed ({type(e).__name__}): {e}"
+            #content = content + [hook_error] if isinstance(content, list) else [{"type": "input_text", "text": str(content)},hook_error,]
+            if type(tool_response["output"]) == list:
+                tool_response["output"].append({"type": "input_text","text": hook_error})
+            elif type(tool_response["output"]) == str:
+                tool_response["output"]+= '\n' + hook_error
+            else:
+                tool_response["output"] = [{"type": "input_text", "text": hook_error}]
+
+        history.history.append(tool_response) # Tool Response Appended Here............
+
+        #history.history.append({
+        #    "type": "function_call_output",
+        #    "call_id": tool_dict[id]["id"],
+        #    "output": content,
+        #})
         utils.save_history(history.history)
 
         #printing tool response...lwk, nothing important
+        content = tool_response["output"]
         if type(content) == list:
             output = ''
             for i in content:
@@ -618,7 +653,7 @@ def confirm_tool_action(name: str, args: dict):
     return input("Allow this action? [y/N] ").strip().lower() in ("y", "yes")
 
 def save_workflow(name:str):
-    msg = utils.normalize_history(history.history)
+    msg = [item.copy() for item in history.history]
     msg[0] = {**msg[0], "content": utils.WORKFLOW_PROMPT}
     msg.append({"role":"user","content":f"Save the task you just did(i.e {name}) as a workflow for future reference."})
     workflow_tools = [
@@ -661,7 +696,7 @@ def save_workflow(name:str):
         for item in response.output:
             item_data = item.model_dump(exclude_none=True)
             if item_data.get("type") in ("message", "reasoning"):
-                msg.extend(utils.normalize_history([item_data]))
+                msg.append(item_data)
             elif item_data.get("type") == "function_call":
                 call_id = item_data["call_id"]
                 call = {
@@ -866,7 +901,7 @@ if __name__=="__main__":
                 if not msg:
                     msg = prompt
                 else:
-                    msg.append({"type":"text","text":prompt})
+                    msg.append({"type": "input_text", "text": prompt})
                 history.history.append({"role":"user","content":msg})
                 history.run_tool_turns = 0
                 msg=""

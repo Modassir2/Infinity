@@ -1,144 +1,270 @@
 [
     {
-        "type":"function",
-        "function":{
-            "name":"view_screen",
-            "description":"Get a Screenshot of the current screen.",
-            "parameters":{
-                "type":"object",
-                "properties":{}
-            }
+        "type": "function",
+        "name": "view_screen",
+        "description": "Get a Screenshot of the current screen.",
+        "parameters": {
+            "type": "object",
+            "properties": {}
         }
     },
     {
-        "type":"function",
-        "function":{
-            "name":"left_click",
-            "description":"Left Click on anywhere on screen by its coordinates.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"Array of coordiantes to left click at in [x,y] format normalized to 1000x1000 grid."},
-                    "wait":{"type":"integer","description":"Time (in sec) to wait after clicking to get the screenshot.","default":3},
-                    "reason":{"type":"string","description":"The reason and function for clicking the button."}
+        "type": "function",
+        "name": "left_click",
+        "description": "Left Click on anywhere on screen by its coordinates.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "coordinates": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "Array of coordiantes to left click at in [x,y] format normalized to 1000x1000 grid."
                 },
-                "required":["coordinates","reason"]
-            }
+                "wait": {
+                    "type": "integer",
+                    "description": "Time (in sec) to wait after clicking to get the screenshot.",
+                    "default": 3
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The reason and function for clicking the button."
+                }
+            },
+            "required": [
+                "coordinates",
+                "reason"
+            ]
         }
     },
     {
-        "type":"function",
-        "function":{
-            "name":"right_click",
-            "description":"Right Click on anywhere on screen by its coordinates.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"Array of coordiantes to right click at in [x,y] format normalized to 1000x1000 grid."},
-                    "wait":{"type":"integer","description":"Time (in sec) to wait after right clicking to get the screenshot.","default":3},
-                    "reason":{"type":"string","description":"The reason and function for clicking the button."}
+        "type": "function",
+        "name": "right_click",
+        "description": "Right Click on anywhere on screen by its coordinates.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "coordinates": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "Array of coordiantes to right click at in [x,y] format normalized to 1000x1000 grid."
                 },
-                "required":["coordinates","reason"]
-            }
+                "wait": {
+                    "type": "integer",
+                    "description": "Time (in sec) to wait after right clicking to get the screenshot.",
+                    "default": 3
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The reason and function for clicking the button."
+                }
+            },
+            "required": [
+                "coordinates",
+                "reason"
+            ]
         }
     },
     {
-        "type":"function",
-        "function":{
-            "name":"type_text",
-            "description":"Type text into a textbox. Don't forget to select to textbox before typing into it.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "text":{"type":"string","description":"The text to type in the textbox."},
-                    "textbox_coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"The coordinates of the text to to focus if not already, in [x,y] format normalized to 1000x1000 grid.","default":null},
-                    "press_enter":{"type":"boolean","description":"Wheather to press enter key after typing the text.","default":true},
-                    "wait":{"type":"integer","description":"The time to wait after typing text.","default":2},
-                    "reason":{"type":"string","description":"The reason for typing the text."}
+        "type": "function",
+        "name": "type_text",
+        "description": "Type text into a textbox. Don't forget to select to textbox before typing into it.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "The text to type in the textbox."
                 },
-                "required":["text","reason"]
-            }
-        }
-    },
-        {
-        "type":"function",
-        "function":{
-            "name":"press_keyboard_buttons",
-            "description":"Press a single or multiple keybord buttons at the same time. Use to execute keyboard shortcuts or press special buttons.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "shortcut":{"type":"array","description":"The buttons to press. List of supported buttons are: \n['!', '\"', '#', '$', '%', '&', \"'\", '(', ')', '*', '+', ',', '-', '.', '/', '0', '1',..., '9', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']', '^', '_', '`', 'a', 'b', 'c',..., 'z', '{', '|', '}', '~', 'accept', 'add', 'alt', 'backspace', 'browserback', 'browserforward', 'browserhome', 'browserrefresh', 'browsersearch', 'capslock', 'clear', 'ctrl', 'del', 'down', 'end', 'enter', 'esc', 'execute', 'f1',..., 'f20', 'fn', 'home', 'insert', 'left', 'num0', 'num1',..., 'num9', 'numlock', 'pagedown', 'pageup', 'pause', 'pgdn', 'pgup', 'prntscrn', 'return', 'right', 'scrolllock', 'select', 'shift', 'sleep', 'space', 'stop', 'tab', 'up', 'win']. example- ['ctrl', 'a']"},
-                    "app_name":{"type":"string","description":"The name of the app to execute shortcut in. Case insensitive, partial match. Pass 'None' for shorcuts that are not executed in any specific app. eg- Chrome"},
-                    "wait":{"type":"integer","description":"Time (in sec) to wait after pressing keyboard shorcut to get the screenshot.","default":3},
-                    "reason":{"type":"string","description":"The reason/function for executing the shortcut."}
+                "textbox_coordinates": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "The coordinates of the text to to focus if not already, in [x,y] format normalized to 1000x1000 grid.",
+                    "default": null
                 },
-                "required":["shortcut","app_name","reason"]
-            }
-        }
-    },
-    {
-        "type":"function",
-        "function":{
-            "name":"scroll",
-            "description":"Scroll up or down at any coordinate by lines.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "coordinates":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1000},"minItems":2,"maxItems":2,"description":"The coordinates to scroll at, in [x,y] format normalized to 1000x1000 grid."},
-                    "direction_down":{"type":"boolean","description":"The direction to scroll, True mean down and False means up.","default":true},
-                    "amount":{"type":"integer","description":"The amount to scroll.", "default":6},
-                    "wait":{"type":"integer","description":"Time (in sec) to wait after scrolling to get the screenshot.","default":3},
-                    "reason":{"type":"string","description":"The reason to scroll."}
+                "press_enter": {
+                    "type": "boolean",
+                    "description": "Wheather to press enter key after typing the text.",
+                    "default": true
                 },
-                "required":["coordinates","reason"]
-            }
+                "wait": {
+                    "type": "integer",
+                    "description": "The time to wait after typing text.",
+                    "default": 2
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The reason for typing the text."
+                }
+            },
+            "required": [
+                "text",
+                "reason"
+            ]
         }
     },
     {
-        "type":"function",
-        "function":{
-            "name":"search_shortcut",
-            "description":"Search a keyboard shortcut by its action.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "query":{"type":"string","description":"Keyboard shortcut action to search by."},
-                    "return_matches":{"type":"integer","description":"Number of shortcuts matches to return.","default":4}
+        "type": "function",
+        "name": "press_keyboard_buttons",
+        "description": "Press a single or multiple keybord buttons at the same time. Use to execute keyboard shortcuts or press special buttons.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "shortcut": {
+                    "type": "array",
+                    "description": "The buttons to press. List of supported buttons are: \n['!', '\"', '#', '$', '%', '&', \"'\", '(', ')', '*', '+', ',', '-', '.', '/', '0', '1',..., '9', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']', '^', '_', '`', 'a', 'b', 'c',..., 'z', '{', '|', '}', '~', 'accept', 'add', 'alt', 'backspace', 'browserback', 'browserforward', 'browserhome', 'browserrefresh', 'browsersearch', 'capslock', 'clear', 'ctrl', 'del', 'down', 'end', 'enter', 'esc', 'execute', 'f1',..., 'f20', 'fn', 'home', 'insert', 'left', 'num0', 'num1',..., 'num9', 'numlock', 'pagedown', 'pageup', 'pause', 'pgdn', 'pgup', 'prntscrn', 'return', 'right', 'scrolllock', 'select', 'shift', 'sleep', 'space', 'stop', 'tab', 'up', 'win']. example- ['ctrl', 'a']"
                 },
-                "required":["query"]
-            }
+                "app_name": {
+                    "type": "string",
+                    "description": "The name of the app to execute shortcut in. Case insensitive, partial match. Pass 'None' for shorcuts that are not executed in any specific app. eg- Chrome"
+                },
+                "wait": {
+                    "type": "integer",
+                    "description": "Time (in sec) to wait after pressing keyboard shorcut to get the screenshot.",
+                    "default": 3
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The reason/function for executing the shortcut."
+                }
+            },
+            "required": [
+                "shortcut",
+                "app_name",
+                "reason"
+            ]
         }
     },
     {
-        "type":"function",
-        "function":{
-            "name":"open_in_chrome",
-            "description":"Open Google Chrome and load a URL in new tab.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "url":{"type":"string","description":"The URL to open in Chrome, such as 'https://www.google.com' or 'youtube.com'."},
-                    "wait":{"type":"integer","description":"Time in seconds to wait after opening the browser.","default":5},
-                    "reason":{"type":"string","description":"The reason for opening Chrome."}
+        "type": "function",
+        "name": "scroll",
+        "description": "Scroll up or down at any coordinate by lines.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "coordinates": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "The coordinates to scroll at, in [x,y] format normalized to 1000x1000 grid."
                 },
-                "required":["url","reason"]
-            }
+                "direction_down": {
+                    "type": "boolean",
+                    "description": "The direction to scroll, True mean down and False means up.",
+                    "default": true
+                },
+                "amount": {
+                    "type": "integer",
+                    "description": "The amount to scroll.",
+                    "default": 6
+                },
+                "wait": {
+                    "type": "integer",
+                    "description": "Time (in sec) to wait after scrolling to get the screenshot.",
+                    "default": 3
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The reason to scroll."
+                }
+            },
+            "required": [
+                "coordinates",
+                "reason"
+            ]
         }
     },
     {
-        "type":"function",
-        "function":{
-            "name":"wait",
-            "description":"Wait for loading screens or downloads or for repetitive task.",
-            "parameters":{
-                "type":"object",
-                "properties":{
-                    "interval":{"type":"integer","description":"Time to wait in seconds."},
-                    "reason":{"type":"string","description":"The reason to wait."}
+        "type": "function",
+        "name": "search_shortcut",
+        "description": "Search a keyboard shortcut by its action.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Keyboard shortcut action to search by."
                 },
-                "required":["interval","reason"]
-            }
+                "return_matches": {
+                    "type": "integer",
+                    "description": "Number of shortcuts matches to return.",
+                    "default": 4
+                }
+            },
+            "required": [
+                "query"
+            ]
+        }
+    },
+    {
+        "type": "function",
+        "name": "open_in_chrome",
+        "description": "Open Google Chrome and load a URL in new tab.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "The URL to open in Chrome, such as 'https://www.google.com' or 'youtube.com'."
+                },
+                "wait": {
+                    "type": "integer",
+                    "description": "Time in seconds to wait after opening the browser.",
+                    "default": 5
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The reason for opening Chrome."
+                }
+            },
+            "required": [
+                "url",
+                "reason"
+            ]
+        }
+    },
+    {
+        "type": "function",
+        "name": "wait",
+        "description": "Wait for loading screens or downloads or for repetitive task.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "interval": {
+                    "type": "integer",
+                    "description": "Time to wait in seconds."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The reason to wait."
+                }
+            },
+            "required": [
+                "interval",
+                "reason"
+            ]
         }
     }
 ]

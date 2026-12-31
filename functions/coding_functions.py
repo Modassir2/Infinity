@@ -124,59 +124,59 @@ def set_base_dir(path):
     global BASE_DIR
     BASE_DIR = os.path.abspath(path)
     os.makedirs(BASE_DIR, exist_ok=True)
-    return {"role": "tool", "name": "set_base_dir", "content": [{'type': 'input_text', 'text': BASE_DIR}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': BASE_DIR}]}
 
 
 def create_directory(dirPath):
     resolved = _resolve_path(dirPath)
     if not resolved:
-        return {"role": "tool", "name": "create_directory", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     os.makedirs(resolved, exist_ok=True)
-    return {"role": "tool", "name": "create_directory", "content": [{'type': 'input_text', 'text': f"Created directory: {resolved}"}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': f"Created directory: {resolved}"}]}
 
 
 def create_file(filePath, content):
     resolved_path = _resolve_path(filePath)
     if not resolved_path:
-        return {"role": "tool", "name": "create_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     directory = os.path.dirname(resolved_path)
     if directory:
         os.makedirs(directory, exist_ok=True)
     with open(resolved_path, "w", encoding="utf-8") as f:
         f.write(content)
-    return {"role": "tool", "name": "create_file", "content": [{'type': 'input_text', 'text': resolved_path}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': resolved_path}]}
 
 
 def list_dir(path):
     resolved = _resolve_path(path)
     if not resolved:
-        return {"role": "tool", "name": "list_dir", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     result = os.listdir(resolved)
     output = "\n".join(result) if result else "Directory is empty."
-    return {"role": "tool", "name": "list_dir", "content": [{'type': 'input_text', 'text': output}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': output}]}
 
 
 def read_file(filePath, startLine, endLine):
     resolved_path = _resolve_path(filePath)
     if not resolved_path:
-        return {"role": "tool", "name": "read_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     with open(resolved_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
     if endLine is None:
         endLine = len(lines)
     result = "".join(lines[startLine - 1 : endLine])
-    return {"role": "tool", "name": "read_file", "content": [{'type': 'input_text', 'text': result}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': result}]}
 
 
 def file_search(query, maxResults=None):
     resolved_query = _resolve_path(query)
     if not resolved_query:
-        return {"role": "tool", "name": "file_search", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     matches = glob.glob(resolved_query, recursive=True)
     if maxResults is not None:
         matches = matches[:maxResults]
     output = "\n".join(matches) if matches else "No files matched the pattern."
-    return {"role": "tool", "name": "file_search", "content": [{'type': 'input_text', 'text': output}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': output}]}
 
 
 def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIgnoredFiles=False):
@@ -185,7 +185,7 @@ def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIg
 
     resolved_pattern = _resolve_path(includePattern)
     if not resolved_pattern:
-        return {"role": "tool", "name": "grep_search", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     pattern = pathlib.Path(resolved_pattern)
     if pattern.is_absolute():
         search_root = pattern.parent
@@ -224,13 +224,13 @@ def grep_search(query, isRegexp, includePattern=None, maxResults=None, includeIg
         matches = matches[:maxResults]
 
     output = "\n".join(matches) if matches else "No files matched the search."
-    return {"role": "tool", "name": "grep_search", "content": [{'type': 'input_text', 'text': output}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': output}]}
 
 
 def replace_string_in_file(filePath, oldString, newString):
     resolved_path = _resolve_path(filePath)
     if not resolved_path:
-        return {"role": "tool", "name": "replace_string_in_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     with open(resolved_path, "r", encoding="utf-8") as f:
         original = f.read()
     if oldString not in original:
@@ -238,13 +238,13 @@ def replace_string_in_file(filePath, oldString, newString):
     updated = original.replace(oldString, newString)
     with open(resolved_path, "w", encoding="utf-8") as f:
         f.write(updated)
-    return {"role": "tool", "name": "replace_string_in_file", "content": [{'type': 'input_text', 'text': resolved_path}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': resolved_path}]}
 
 
 def multi_replace_string_in_file(explanation, replacements):
     resolved = _resolve_path(".")
     if not resolved:
-        return {"role": "tool", "name": "multi_replace_string_in_file", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     results = []
     for replacement in replacements:
         file_path = _resolve_path(replacement["filePath"])
@@ -253,24 +253,24 @@ def multi_replace_string_in_file(explanation, replacements):
         replace_string_in_file(file_path, old_string, new_string)
         results.append(file_path)
     output = "\n".join(f"Updated: {file_path}" for file_path in results)
-    return {"role": "tool", "name": "multi_replace_string_in_file", "content": [{'type': 'input_text', 'text': output or "No files were updated."}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': output or "No files were updated."}]}
 
 
 def create_new_jupyter_notebook(path):
     resolved_path = _resolve_path(path)
     if not resolved_path:
-        return {"role": "tool", "name": "create_new_jupyter_notebook", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     directory = os.path.dirname(resolved_path)
     if directory:
         os.makedirs(directory, exist_ok=True)
     with open(resolved_path, "w", encoding="utf-8") as f:
         f.write("")
-    return {"role": "tool", "name": "create_new_jupyter_notebook", "content": [{'type': 'input_text', 'text': resolved_path}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': resolved_path}]}
 
 
 def check_syntax(filePath, language):
     if not BASE_DIR:
-        return {"role": "tool", "name": "check_syntax", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     if not isinstance(filePath, str) or not filePath:
         raise ValueError("filePath must be a non-empty relative path.")
     if os.path.isabs(filePath):
@@ -392,12 +392,12 @@ def check_syntax(filePath, language):
         "output": output[:output_limit],
         "output_truncated": len(output) > output_limit,
     }
-    return {"role": "tool", "name": "check_syntax", "content": [{'type': 'input_text', 'text': json.dumps(result, ensure_ascii=False)}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': json.dumps(result, ensure_ascii=False)}]}
 
 
 def run_script(scriptPath, arguments=None, timeout=30, interpreter=None):
     if not BASE_DIR:
-        return {"role": "tool", "name": "run_script", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     if not isinstance(scriptPath, str) or not scriptPath:
         raise ValueError("scriptPath must be a non-empty relative path.")
     if os.path.isabs(scriptPath):
@@ -501,7 +501,7 @@ def run_script(scriptPath, arguments=None, timeout=30, interpreter=None):
         "stdout_truncated": stdout_truncated,
         "stderr_truncated": stderr_truncated,
     }
-    return {"role": "tool", "name": "run_script", "content": [{'type': 'input_text', 'text': json.dumps(result, ensure_ascii=False)}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': json.dumps(result, ensure_ascii=False)}]}
 
 
 def _batch_command(runtime, script_path, arguments):
@@ -519,7 +519,7 @@ def _batch_command(runtime, script_path, arguments):
 def create_cell(notebook_path, cell_id=None, cell_type="code", source="", metadata=None, execution_count=None, outputs=None):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "add_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     notebook, cells = _load_notebook(resolved_path)
 
     if cell_id is None:
@@ -538,13 +538,13 @@ def create_cell(notebook_path, cell_id=None, cell_type="code", source="", metada
 
     cells.append(new_cell)
     _save_notebook(resolved_path, notebook)
-    return {"role": "tool", "name": "add_cell", "content": [{'type': 'input_text', 'text': cell_id}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': cell_id}]}
 
 
 def list_cells(notebook_path, limit=50):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "list_cells", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
 
     _, cells = _load_notebook(resolved_path)
     cell_summaries = []
@@ -563,36 +563,36 @@ def list_cells(notebook_path, limit=50):
             "source": source_lines,
         })
 
-    return {"role": "tool", "name": "list_cells", "content": [{'type': 'input_text', 'text': str(_format_notebook_result(cell_summaries))}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': str(_format_notebook_result(cell_summaries))}]}
 
 
 def read_cell(notebook_path, cell_id, start_line=1, end_line=None):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "read_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     _, cells = _load_notebook(resolved_path)
     result = _get_cell(cells, cell_id).copy()
     result["source"] = _notebook_lines(result.get("source", []), start_line, end_line)
-    return {"role": "tool", "name": "read_cell", "content": [{'type': 'input_text', 'text': str(_format_notebook_result(result))}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': str(_format_notebook_result(result))}]}
 
 
 def delete_cell(notebook_path, cell_id):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "delete_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     notebook, cells = _load_notebook(resolved_path)
     for index, cell in enumerate(cells):
         if cell.get("id") == cell_id:
             del cells[index]
             _save_notebook(resolved_path, notebook)
-            return {"role": "tool", "name": "delete_cell", "content": [{'type': 'input_text', 'text': 'Cell deleted successfully.'}]}
-    return {"role": "tool", "name": "delete_cell", "content": [{'type': 'input_text', 'text': 'Cell could not be deleted: cell not found.'}]}
+            return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'Cell deleted successfully.'}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'Cell could not be deleted: cell not found.'}]}
 
 
 def patch_cell(notebook_path, cell_id, old_line, new_line):
     resolved_path = _resolve_path(notebook_path)
     if not resolved_path:
-        return {"role": "tool", "name": "patch_cell", "content": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
+        return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': 'BASE_DIR not set! set_base_dir first.'}]}
     notebook, cells = _load_notebook(resolved_path)
     cell = _get_cell(cells, cell_id)
 
@@ -611,7 +611,7 @@ def patch_cell(notebook_path, cell_id, old_line, new_line):
     cell["source"] = updated_text.splitlines(keepends=True)
 
     _save_notebook(resolved_path, notebook)
-    return {"role": "tool", "name": "patch_cell", "content": [{'type': 'input_text', 'text': _format_notebook_result(cell)}]}
+    return {"type": "function_call_output", "output": [{'type': 'input_text', 'text': _format_notebook_result(cell)}]}
 
 
 coding_tool_map = {

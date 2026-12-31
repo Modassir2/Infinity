@@ -40,9 +40,7 @@ def get_weather(city:str):
     geo_response = requests.get(geo_url).json()
     if not geo_response.get("results"):
         return {
-            "role":"tool",
-            "name":"get_weather",
-            "content":[{'type': 'input_text', 'text': f'{city} not found!'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'{city} not found!'}]
         }
     
     latitude=geo_response['results'][0]['latitude']
@@ -58,9 +56,7 @@ def get_weather(city:str):
     code = current["weathercode"]
     #return current
     return {
-        "role":"tool",
-        "name":"get_weather",
-        "content":[{'type': 'input_text', 'text': f'Time: {utils.get_datetime()}\nTemperature:{temp}°C\nWindspeed: {wind}\nWind Direction: {wind_dir}\nIs Day: {is_day}\nWeather Code: {code}'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Time: {utils.get_datetime()}\nTemperature:{temp}°C\nWindspeed: {wind}\nWind Direction: {wind_dir}\nIs Day: {is_day}\nWeather Code: {code}'}]
     }
 
 def wiki_search(query:str, offset:int=4000) -> dict:
@@ -75,21 +71,15 @@ def wiki_search(query:str, offset:int=4000) -> dict:
         page = wiki.page(query)
     except Exception as e:
         return {
-            "role":"tool",
-            "name":"wiki_search",
-            "content":[{'type': 'input_text', 'text': f'An error occured while searching: {e}'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'An error occured while searching: {e}'}]
         }
 
     if not page.exists():
         return {
-            "role":"tool",
-            "name":"wiki_search",
-            "content":[{'type': 'input_text', 'text': f"No Wikipedia page found for query: '{query}'. Try another keyword."}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f"No Wikipedia page found for query: '{query}'. Try another keyword."}]
         }
     return {
-        "role":"tool",
-        "name":"wiki_search",
-        "content":[{'type': 'input_text', 'text': f"# {page.title}\n## Summary: {(page.summary[:2000] + '...' if len(page.summary) > 2000 else page.summary)}\n## Full_content: {(page.text[:offset] + '...' if len(page.text) > offset else page.text)}\n\nURL: {page.fullurl}"}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f"# {page.title}\n## Summary: {(page.summary[:2000] + '...' if len(page.summary) > 2000 else page.summary)}\n## Full_content: {(page.text[:offset] + '...' if len(page.text) > offset else page.text)}\n\nURL: {page.fullurl}"}]
     }
 
 def web_search(query:str,n_result:int=5):
@@ -105,12 +95,10 @@ def web_search(query:str,n_result:int=5):
             utils.log(level="ERROR",line=f"Error in web_search() attempt({attempt}/{retry}) [{e}]")
     else:
         return {
-            "role":"tool",
-            "name":"web_search",
-            "content":[{'type': 'input_text', 'text': f'DuckDuckGo search failed after {retry} attempt(s): {last_error}'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'DuckDuckGo search failed after {retry} attempt(s): {last_error}'}]
         }
     if not raw_results:
-        return {"role":"tool","name":"web_search","content":[{'type': 'input_text', 'text': f'No Results for {query}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'No Results for {query}'}]}
 
     filtered_results = []
     for result in raw_results:
@@ -121,7 +109,7 @@ def web_search(query:str,n_result:int=5):
                 "snippet": result.get("body"),
             }
         )
-    return {"role":"tool","name":"web_search","content":[{'type': 'input_text', 'text': json.dumps(filtered_results, ensure_ascii=False)}]}
+    return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': json.dumps(filtered_results, ensure_ascii=False)}]}
 
 def fetch_url_content(url: str,max_characters:int=config.max_chrs):
     retry = config.n_retry
@@ -149,12 +137,12 @@ def fetch_url_content(url: str,max_characters:int=config.max_chrs):
             cleaned_text = re.sub(r"\s+", " ", text).strip()
             if len(cleaned_text)>max_characters:
                 cleaned_text = cleaned_text[:max_characters] + '...'
-            return {"role":"tool","name":"fetch_url_content","content":[{'type': 'input_text', 'text': f'{cleaned_text}'}]}
+            return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'{cleaned_text}'}]}
 
         except RequestsError as e:
             utils.log(level="ERROR",line=f"Failed to fetch content from {url} attempt ({attempt}/{retry}); {e}")
     else:
-        return {"role":"tool","name":"fetch_url_content","content":[{'type': 'input_text', 'text': f'Failed to fetch content from {url}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Failed to fetch content from {url}'}]}
 
 web_search_tool_map = {
     "get_weather":get_weather,

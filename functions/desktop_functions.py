@@ -134,32 +134,26 @@ def l_click(coordinates:list,reason:str,wait:int=3):
     try:
         x,y=coordinates
     except ValueError as e:
-        return {"role":"tool","name":"left_click","content":[{'type': 'input_text', 'text': f'Invalid argument passed: {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Invalid argument passed: {e}'}]}
     x_pixel=int((x/1000)*w)
     y_pixel=int((y/1000)*h)
     try:
         pyautogui.click(x_pixel, y_pixel)
     except pyautogui.FailSafeException:
         return {
-        "role":"tool",
-        "name":"left_click",
-        "content":[{'type': 'input_text', 'text': f'fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes.'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes.'}]
     }
     time.sleep(max(wait,2))
     utils.log(f"l_click: {x},{y} -> {x_pixel},{y_pixel}")
     return {
-        "role":"tool",
-        "name":"left_click",
-        "content":[{'type': 'input_text', 'text': f'Clicked at [{x},{y}]. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Clicked at [{x},{y}]. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
     }
 
 def r_click(coordinates:list,reason:str,wait:int=3):
     try:
         x,y=coordinates
     except ValueError as e:
-        return {"role":"tool",
-                "name":"right_click",
-                "content":[{'type': 'input_text', 'text': f'Invalid argument passed: {e}'}]
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Invalid argument passed: {e}'}]
             }
     x_pixel=int((x/1000)*w)
     y_pixel=int((y/1000)*h)
@@ -167,23 +161,17 @@ def r_click(coordinates:list,reason:str,wait:int=3):
         pyautogui.rightClick(x_pixel, y_pixel)
     except pyautogui.FailSafeException:
         return {
-        "role":"tool",
-        "name":"right_click",
-        "content":[{'type': 'input_text', 'text': f'fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes.'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'fail-safe triggered from mouse moving to a corner of the screen/ invalid coordiantes.'}]
     }
     time.sleep(max(wait,2))
     utils.log(f"r_click: {x},{y} -> {x_pixel},{y_pixel}")
     return {
-        "role":"tool",
-        "name":"right_click",
-        "content":[{'type': 'input_text', 'text': f'Right-clicked at [{x},{y}]. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Right-clicked at [{x},{y}]. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
     }
 
 def view_screen():
     return {
-        "role":"tool",
-        "name":"view_screen",
-        "content":[{'type': 'input_text', 'text': 'Screen images cannot be returned by this endpoint because function-call outputs only accept text.'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': 'Screen images cannot be returned by this endpoint because function-call outputs only accept text.'}]
     }
 
 def type_text(text:str,reason:str,textbox_coordinates:list=None,press_enter:bool=True,wait:int=2):
@@ -200,34 +188,30 @@ def type_text(text:str,reason:str,textbox_coordinates:list=None,press_enter:bool
         pyautogui.hotkey(['enter'])
     time.sleep(max(wait,2))
     return {
-        "role":"tool",
-        "name":"type_text",
-        "content":[{'type': 'input_text', 'text': f"Typed: {(text if len(text) <= 1001 else text[:1000] + '...')}. The endpoint only accepts text tool outputs, so no screenshot is attached."}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f"Typed: {(text if len(text) <= 1001 else text[:1000] + '...')}. The endpoint only accepts text tool outputs, so no screenshot is attached."}]
     }
 
 def press_keyboard_buttons(shortcut:list,app_name:str,reason:str,wait:int=2):
     if not isinstance(shortcut, list) or not all(isinstance(key, str) for key in shortcut):
-        return {'role':'tool','name':'press_keyboard_buttons','content':[{'type': 'input_text', 'text': 'Invalid shortcut: shortcut must be a list of strings.'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': 'Invalid shortcut: shortcut must be a list of strings.'}]}
     if app_name.lower()=='none':
         app_name=None
     if app_name:
         status=focus_window(app_name)
         if status==False:
-            return {'role':'tool','name':'press_keyboard_buttons',"content":[{'type': 'input_text', 'text': f'App not found: {app_name}.List of Open Apps:\n{_get_open_apps_raw()}'}]}
+            return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'App not found: {app_name}.List of Open Apps:\n{_get_open_apps_raw()}'}]}
     key_str=" + ".join(shortcut)
     try:
         pyautogui.hotkey(shortcut)
         utils.log(f"press_keyboard_buttons: {shortcut}")
         time.sleep(max(wait,2))
         return {
-            "role":"tool",
-            "name":"press_keyboard_buttons",
-            "content":[{'type': 'input_text', 'text': f'Successfully executed: {key_str.strip()}. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully executed: {key_str.strip()}. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
         }
     except ValueError as e:
-        return {'role':'tool','name':'press_keyboard_buttons','content':[{'type': 'input_text', 'text': f'Invalid shortcut: {key_str}; {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Invalid shortcut: {key_str}; {e}'}]}
     except pyautogui.FailSafeException as e:
-        return {'role':'tool','name':'press_keyboard_buttons','content':[{'type': 'input_text', 'text': f'Fail Safe Exception: {e}'}]}
+        return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Fail Safe Exception: {e}'}]}
     
 def scroll(coordinates:list,reason:str=None,amount:int=6,direction_down:bool=True,wait:int=2):
     x,y=coordinates
@@ -241,9 +225,7 @@ def scroll(coordinates:list,reason:str=None,amount:int=6,direction_down:bool=Tru
         pyautogui.scroll(amount)
     time.sleep(max(wait,2))
     return {
-            "role":"tool",
-            "name":"scroll",
-            "content":[{'type': 'input_text', 'text': f"Successfully scrolled {amount} units {('down' if direction_down else 'up')} at ({x},{y}). The endpoint only accepts text tool outputs, so no screenshot is attached."}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f"Successfully scrolled {amount} units {('down' if direction_down else 'up')} at ({x},{y}). The endpoint only accepts text tool outputs, so no screenshot is attached."}]
         }
 
 def open_in_chrome(url:str,reason:str,wait:int=5):
@@ -252,9 +234,7 @@ def open_in_chrome(url:str,reason:str,wait:int=5):
     if wait:
         time.sleep(wait)
     return {
-        "role":"tool",
-        "name":"open_in_chrome",
-        "content":[{'type': 'input_text', 'text': f'Successfully opened {url} in Chrome. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
+        "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Successfully opened {url} in Chrome. The endpoint only accepts text tool outputs, so no screenshot is attached.'}]
     }
 
 def search_shortcut(query:str,return_matches:int=4):
@@ -267,15 +247,13 @@ def search_shortcut(query:str,return_matches:int=4):
         response += f"[Match {idx + 1}]:\n"
         response += str(doc.page_content) + '\n'
 
-    return {"role":"tool","name":"search_shortcut","content":[{'type': 'input_text', 'text': response}]}
+    return {"type": "function_call_output", "output":[{'type': 'input_text', 'text': response}]}
     #return matched_documents
 
 def wait(interval:int,reason:str):
     time.sleep(interval)
     return {
-            "role":"tool",
-            "name":"wait",
-            "content":[{'type': 'input_text', 'text': f'Wait period of {interval}s is finished.'}]
+            "type": "function_call_output", "output":[{'type': 'input_text', 'text': f'Wait period of {interval}s is finished.'}]
         }
 
 desktop_tool_map = {
