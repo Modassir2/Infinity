@@ -12,7 +12,6 @@ from rich.console import Console
 console = Console()
 from rich.live import Live
 from rich.markdown import Markdown
-from rich.text import Text
 import mss
 
 _transcription_lock = threading.Lock()
@@ -23,7 +22,6 @@ from functions.web_search_tools import web_search_tool_map,web_search_instructio
 from functions.desktop_functions import desktop_tool_map,desktop_tools_instructions
 from functions.file_management_functions import file_management_tool_map,file_management_instructions
 from functions.coding_functions import coding_tool_map,coding_instructions
-from functions import coding_functions,file_management_functions
 from functions.automation_hooks import run_lifecycle_hooks
 
 tool_set_map={
@@ -32,6 +30,8 @@ tool_set_map={
     "file_management_tools": {"tool_map":file_management_tool_map,"instructions":file_management_instructions},
     "coding_tools": {"tool_map":coding_tool_map,"instructions":coding_instructions},
 }
+with open(r'.\\global_tools.json',encoding='utf-8') as f:
+    global_tools=json.load(f)
 
 
 warn2_color = "orange"#"df7700ff"
@@ -107,7 +107,7 @@ def draft_gmail(to:list=None, cc:list=None, bcc:list=None, subject:str=None, bod
 def get_tools(tool_set:str):
     tool_set=tool_set.lower()
     try:
-        t = utils.load_schema(name=tool_set)
+        t = utils.load_schema(name=tool_set) + global_tools
         t_map = tool_set_map[tool_set]["tool_map"] | global_tool_map
     except (FileNotFoundError,KeyError) as e:
         utils.log(line=f"main.py, line 101; error-> {e}")

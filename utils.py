@@ -214,15 +214,13 @@ CLEAR_CONTEXT_PROMPT="""- Use the following format explicitly for message:
 ```
 """
 
-with open(r'.\\global_tools.json',encoding='utf-8') as f:
-    global_tools=json.load(f)
 def load_schema(name:str):
     if not name.endswith(".json"):
         name+=".json"
     path = r".\\tools_schema\\" + name
     with open (path,'r',encoding='utf-8') as file:
         schema = json.load(file)
-    return schema + global_tools
+    return schema
 
 def load_config(path:str=r".\config.json"):
     with open(path,'r',encoding='utf-8') as file:
