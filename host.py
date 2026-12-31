@@ -91,7 +91,7 @@ def split_content(content):
 
 def history_items():
     items = []
-    for m in history.history:
+    for m in history.history[1:]:
         role = (m.get("role") or "").lower()
         if role == "user":
             text, images = split_content(m.get("content"))
@@ -167,7 +167,7 @@ def _process_prompt_inner(prompt, stop_event, emit):
     else:
         add_prompt_to_history(prompt)
 
-    utils.save_history(history.history, history.session_id)
+    utils.save_history(history.history)
 
     errors = 0
     while True:
@@ -211,7 +211,7 @@ def _process_prompt_inner(prompt, stop_event, emit):
             if last and not stream_completed:
                 history.history.append({"role": "assistant", "content": last})
             history.user_turn = True
-            utils.save_history(history.history, history.session_id)
+            utils.save_history(history.history)
             return
 
         if not tool_dict:
@@ -243,7 +243,7 @@ def _process_prompt_inner(prompt, stop_event, emit):
         execute_tools(tool_dict, permission_callback=request_permission)
         emit("tools_done")
 
-    utils.save_history(history.history, history.session_id)
+    utils.save_history(history.history)
 
 
 # ======================================================================================
@@ -404,7 +404,7 @@ def api_chat():
             emit("error", message=str(err) or type(err).__name__)
         finally:
             try:
-                utils.save_history(history.history, history.session_id)
+                utils.save_history(history.history)
             except Exception as err:
                 app.logger.exception("Could not save conversation history")
                 emit("error", message=f"Could not save conversation history: {err}")

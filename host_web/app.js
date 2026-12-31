@@ -492,7 +492,7 @@
   document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => { if (!busy) { send(b.dataset.cmd); if (mobile()) openSidebar(false); } }));
   $("#newChat").addEventListener("click", () => {
     if (busy) return;
-    if (confirm("Start a separate chat? Your current conversation will remain saved.")) send("/new_session New chat", { silentCommand: true });
+    if (confirm("Clear the current conversation and start fresh?")) send("/del", { silentCommand: true });
     if (mobile()) openSidebar(false);
   });
 

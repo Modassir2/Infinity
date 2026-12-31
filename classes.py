@@ -112,10 +112,10 @@ class History:
         self.user_turn = True
         self.run_tool_turns = 0
         self.instructions=None
-        self.session_id = utils.current_session_id()
-        self.history = utils.load_history(self.session_id)
+        self.session_id = "default"
+        self.history = utils.load_history()
         self.optimize_history()
-        utils.save_history(self.history, self.session_id)
+        utils.save_history(self.history)
         self.tokens = 0
         self.timer=False
     def update_sys_prompt(self):

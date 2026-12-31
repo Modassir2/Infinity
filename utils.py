@@ -1,13 +1,9 @@
 import json
 import os
-import shutil
-import sqlite3
 import tempfile
 import threading
-import uuid
-from datetime import datetime
 import base64
-from contextlib import contextmanager
+from datetime import datetime
 from typing import Literal
 
 import requests
@@ -78,11 +74,8 @@ def mss_monitor_index_for_windows_number(monitor_number: int):
     return best_index
 
 
-HISTORY_PATH = r'.\data\history.json'
-HISTORY_BACKUP_PATH = HISTORY_PATH + '.bak'
-SESSION_DB_PATH = r'.\data\sessions.sqlite3'
+HISTORY_PATH = os.path.join("data", "history.json")
 _HISTORY_LOCK = threading.Lock()
-_ACTIVE_SESSION_ID = "default"
 _READ_ONLY_TOOLS = frozenset({
     "fetch_url_content",
     "find_in_file",
@@ -261,6 +254,7 @@ def save_config(config:dict,path:str=r".\config.json"):
 def _atomic_write_json(path: str, value):
     absolute_path = os.path.abspath(path)
     directory = os.path.dirname(absolute_path)
+    os.makedirs(directory, exist_ok=True)
     descriptor, temp_path = tempfile.mkstemp(prefix=".infinity-", suffix=".tmp", dir=directory)
     try:
         with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
@@ -269,19 +263,6 @@ def _atomic_write_json(path: str, value):
             file.flush()
             os.fsync(file.fileno())
         os.replace(temp_path, absolute_path)
-    finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
-
-def _atomic_copy(source: str, destination: str):
-    destination = os.path.abspath(destination)
-    descriptor, temp_path = tempfile.mkstemp(
-        prefix=".infinity-", suffix=".tmp", dir=os.path.dirname(destination)
-    )
-    os.close(descriptor)
-    try:
-        shutil.copyfile(source, temp_path)
-        os.replace(temp_path, destination)
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
@@ -307,177 +288,33 @@ def log(line:str,path:str=r'.\data\logs.log',level:Literal["DEBUG","INFO","WARN"
     with open(path,'a',encoding='utf-8') as file:
         file.write(json.dumps(d)+'\n')
 
-def _load_legacy_history():
+def load_history():
     try:
-        return _read_history_file(HISTORY_PATH)
+        messages = _read_history_file(HISTORY_PATH)
     except FileNotFoundError:
-        if os.path.isfile(HISTORY_BACKUP_PATH):
-            log("History file is missing; restoring conversation from its backup.", level="WARN")
-            return _read_history_file(HISTORY_BACKUP_PATH)
-        return [{"role":"system","content":SYSTEM_PROMPT}]
-    except ValueError as history_error:
-        if not os.path.isfile(HISTORY_BACKUP_PATH):
-            raise
-        try:
-            backup = _read_history_file(HISTORY_BACKUP_PATH)
-        except ValueError as backup_error:
-            raise history_error from backup_error
-        log("History file is invalid; restored conversation from its backup.", level="WARN")
-        return backup
+        messages = []
+    system_message = next(
+        (message for message in messages if message.get("role") == "system"),
+        {"role": "system", "content": SYSTEM_PROMPT},
+    )
+    conversation = [
+        message for message in messages
+        if message.get("role") != "system"
+    ]
+    return [system_message, *conversation]
 
-@contextmanager
-def _session_connection():
-    connection = sqlite3.connect(SESSION_DB_PATH, timeout=10)
-    try:
-        connection.execute("PRAGMA busy_timeout = 10000")
-        yield connection
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
-
-def _ensure_session_store():
-    directory = os.path.dirname(os.path.abspath(SESSION_DB_PATH))
-    os.makedirs(directory, exist_ok=True)
-    with _session_connection() as connection:
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS sessions (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                tool_set TEXT,
-                history_json TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )"""
-        )
-        existing = connection.execute(
-            "SELECT 1 FROM sessions WHERE id = ?", ("default",)
-        ).fetchone()
-        if existing is None:
-            connection.execute("BEGIN IMMEDIATE")
-            existing = connection.execute(
-                "SELECT 1 FROM sessions WHERE id = ?", ("default",)
-            ).fetchone()
-            if existing is None:
-                now = datetime.now().astimezone().isoformat()
-                connection.execute(
-                    """INSERT INTO sessions (id, name, tool_set, history_json, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (
-                        "default",
-                        "Default",
-                        None,
-                        json.dumps(_load_legacy_history(), ensure_ascii=False),
-                        now,
-                        now,
-                    ),
-                )
-
-def current_session_id():
-    _ensure_session_store()
-    return _ACTIVE_SESSION_ID
-
-def list_sessions():
-    _ensure_session_store()
-    with _session_connection() as connection:
-        connection.row_factory = sqlite3.Row
-        rows = connection.execute(
-            "SELECT id, name, tool_set, created_at, updated_at FROM sessions ORDER BY updated_at DESC"
-        ).fetchall()
-    return [dict(row) for row in rows]
-
-def get_session(session_id: str):
-    _ensure_session_store()
-    with _session_connection() as connection:
-        connection.row_factory = sqlite3.Row
-        row = connection.execute(
-            "SELECT id, name, tool_set, created_at, updated_at FROM sessions WHERE id = ?",
-            (session_id,),
-        ).fetchone()
-    return dict(row) if row else None
-
-def create_session(name: str, tool_set: str = None):
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("Session name cannot be empty.")
-    name = name.strip()
-    if len(name) > 80:
-        raise ValueError("Session name must be 80 characters or fewer.")
-    _ensure_session_store()
-    session_id = uuid.uuid4().hex[:12]
-    now = datetime.now().astimezone().isoformat()
-    initial_history = [{"role": "system", "content": SYSTEM_PROMPT}]
-    with _session_connection() as connection:
-        connection.execute(
-            """INSERT INTO sessions (id, name, tool_set, history_json, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (
-                session_id,
-                name,
-                tool_set,
-                json.dumps(initial_history, ensure_ascii=False),
-                now,
-                now,
-            ),
-        )
-    return session_id
-
-def set_active_session(session_id: str):
-    global _ACTIVE_SESSION_ID
-    if get_session(session_id) is None:
-        raise ValueError(f"Unknown session ID: {session_id}")
-    _ACTIVE_SESSION_ID = session_id
-
-def update_session_tool_set(session_id: str, tool_set: str):
-    _ensure_session_store()
-    with _session_connection() as connection:
-        cursor = connection.execute(
-            "UPDATE sessions SET tool_set = ?, updated_at = ? WHERE id = ?",
-            (tool_set, datetime.now().astimezone().isoformat(), session_id),
-        )
-        if cursor.rowcount == 0:
-            raise ValueError(f"Unknown session ID: {session_id}")
-
-def save_history(history: list, session_id: str = None):
-    normalized = normalize_history(history)
-    session_id = session_id or _ACTIVE_SESSION_ID
-    _ensure_session_store()
+def save_history(history: list):
+    messages = normalize_history(history)
+    system_message = next(
+        (message for message in messages if message.get("role") == "system"),
+        {"role": "system", "content": SYSTEM_PROMPT},
+    )
+    conversation = [
+        message for message in messages
+        if message.get("role") != "system"
+    ]
     with _HISTORY_LOCK:
-        with _session_connection() as connection:
-            cursor = connection.execute(
-                "UPDATE sessions SET history_json = ?, updated_at = ? WHERE id = ?",
-                (
-                    json.dumps(normalized, ensure_ascii=False),
-                    datetime.now().astimezone().isoformat(),
-                    session_id,
-                ),
-            )
-            if cursor.rowcount == 0:
-                raise ValueError(f"Unknown session ID: {session_id}")
-        if session_id == "default":
-            if os.path.isfile(HISTORY_PATH):
-                try:
-                    _read_history_file(HISTORY_PATH)
-                except ValueError:
-                    log("History file is invalid; preserving the existing backup.", level="WARN")
-                else:
-                    _atomic_copy(HISTORY_PATH, HISTORY_BACKUP_PATH)
-            _atomic_write_json(HISTORY_PATH, normalized)
-
-def load_history(session_id: str = None):
-    session_id = session_id or _ACTIVE_SESSION_ID
-    _ensure_session_store()
-    with _session_connection() as connection:
-        row = connection.execute(
-            "SELECT history_json FROM sessions WHERE id = ?", (session_id,)
-        ).fetchone()
-    if row is None:
-        raise ValueError(f"Unknown session ID: {session_id}")
-    data = json.loads(row[0])
-    if not isinstance(data, list):
-        raise ValueError(f"Session history must contain a JSON array: {session_id}")
-    return normalize_history(data)
+        _atomic_write_json(HISTORY_PATH, [system_message, *conversation])
 
 def _responses_content(content, role):
     if content is None or isinstance(content, str):

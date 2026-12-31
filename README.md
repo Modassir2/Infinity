@@ -125,9 +125,9 @@ Example:
 - `provider_profiles`: optional named endpoint/model overrides
 - `active_provider`: optional profile selected at startup; `/provider default` restores top-level settings
 
-Conversation history is saved to `data/history.json`. Before replacing a valid history file, Infinity keeps its previous version in `data/history.json.bak`; if the main file is missing or invalid, the backup is used and a warning is logged. If both files are invalid, startup reports the parse error rather than silently discarding history.
+The latest conversation, including the system prompt, is saved atomically to `data/history.json` after each model turn and tool result. GUI, browser, and CLI startup load the full history but display only conversation messages.
 
-Named sessions are stored in `data/sessions.sqlite3` using SQLite transactions. Known read-only tools run without a prompt; file changes, desktop actions, screen capture, and unknown tools require per-action approval in the CLI, desktop GUI, or browser host. A declined action is recorded as denied and is not executed.
+Infinity keeps one conversation; starting a fresh chat clears the current history. Known read-only tools run without a prompt; file changes, desktop actions, screen capture, and unknown tools require per-action approval in the CLI, desktop GUI, or browser host. A declined action is recorded as denied and is not executed.
 
 Optional lifecycle hooks can be configured as arrays of argument arrays in `config.json`. Commands receive one JSON event on stdin and run without a shell; non-zero exit status blocks a `before_run` or `before_tool` action. Hook payloads include the current prompt or tool arguments, so only configure commands you trust.
 
@@ -235,17 +235,12 @@ The app supports these commands from the CLI:
 - `/health` — check endpoint connectivity and configured model availability
 - `/providers` — list configured provider profiles
 - `/provider <name|default>` — switch provider/model configuration
-- `/sessions` — list saved conversations
-- `/new_session <name>` — start a separate named conversation
-- `/resume <session-id>` — resume a saved conversation
 - `/del` — delete current conversation context
 - `/exit` or `/bye` — exit the app
 
 `/tokens` displays `usage.total_tokens` from the most recent Responses API result. It starts at 0 after restarting and updates when a response completes.
 
 `/health` uses the configured endpoint's model-list API with a short timeout and reports whether the configured model appears in the result. Some compatible servers may not expose model listing; the command reports that endpoint error explicitly.
-
-Sessions are available through these commands in the CLI, desktop GUI, and browser host. Existing `data/history.json` is migrated into a `Default` session on first startup; the original file remains as a compatibility copy. Use `/sessions` to find an ID, `/new_session <name>` to branch into a new conversation, and `/resume <session-id>` to switch back. Each session keeps its own conversation and toolset; switching clears unsaved image attachments and workspace selections.
 
 ## Tool sets
 
@@ -346,7 +341,6 @@ Infinity/
 │   └── minimum_requirements.txt
 ├── data/
 │   ├── history.json
-│   ├── sessions.sqlite3
 │   ├── memory.md
 │   └── Shortcuts.md
 └── .venv/          # local virtual environment

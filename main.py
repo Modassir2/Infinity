@@ -120,37 +120,11 @@ def get_tools(tool_set:str):
     tools.tool_map=t_map
     tools.tools=t
     history.instructions=tool_set_map[tool_set].get("instructions",None)
-    utils.update_session_tool_set(history.session_id, tool_set)
     return {
         "role": "tool",
         "name": "get_tools",
         "content": [{'type': 'input_text', 'text': f'Switched tools to {tool_set}'}]
     }
-
-def activate_session(session_id: str):
-    global msg
-    session = utils.get_session(session_id)
-    if session is None:
-        raise ValueError(f"Unknown session ID: {session_id}")
-    utils.set_active_session(session_id)
-    history.session_id = session_id
-    history.history = utils.load_history(session_id)
-    history.tokens = 0
-    history.user_turn = True
-    history.run_tool_turns = 0
-    msg = ""
-    coding_functions.BASE_DIR = None
-    file_management_functions.BASE_DIR = None
-    session_tool_set = session.get("tool_set")
-    if session_tool_set in tool_set_map:
-        get_tools(session_tool_set)
-    else:
-        tools.tool_set = session_tool_set
-        tools.tools = utils.global_tools
-        tools.tool_map = global_tool_map
-        history.instructions = None
-    history.update_sys_prompt()
-    utils.save_history(history.history, session_id)
 
 def check_model_endpoint():
     try:
@@ -214,9 +188,6 @@ global_tool_map = {
     "clear_context":clear_context
 }
 tools.tool_map=global_tool_map
-_active_session = utils.get_session(history.session_id)
-if _active_session and _active_session.get("tool_set") in tool_set_map:
-    get_tools(_active_session["tool_set"])
 
 
 # MAIN FUNCTIONS
@@ -244,7 +215,7 @@ def generate():
                 "content": f"Critical Warning! Token Limit is near {history.tokens}/{config.ctx_token}({history.tokens/config.ctx_token*100}%). `clear_context` as soon as possible\n{utils.CLEAR_CONTEXT_PROMPT}"
             }
         )
-    utils.save_history(history.history, history.session_id)
+    utils.save_history(history.history)
     response = config.client.responses.create(
         input=history.history,
         model=config.model,
@@ -345,6 +316,8 @@ def generate():
                 "arguments": call["arguments_str"] or "{}",
             })
 
+    utils.save_history(history.history)
+
     if tool_dict:
         if history.run_tool_turns >= config.max_agent_turns:
             limit_message = (
@@ -359,6 +332,7 @@ def generate():
                 })
             history.history.append({"role": "assistant", "content": limit_message})
             history.user_turn = True
+            utils.save_history(history.history)
             yield {
                 "content": limit_message,
                 "thinking": None,
@@ -383,6 +357,7 @@ def generate():
                             "call_id": call_id,
                             "output": [{"type": "input_text", "text": tool_dict["error"]}],
                         })
+                utils.save_history(history.history)
             else:
                 history.user_turn = False
                 yield {
@@ -453,7 +428,7 @@ def run_command(command: str):
                 for j in range(len(h[i]["output"])):
                     if h[i]["output"][j].get("type") == "input_image":
                         h[i]["output"][j]={"type": "input_text", "text": "User removed the attached image from history."}
-        utils.save_history(history.history, history.session_id)
+        utils.save_history(history.history)
         feedback= "All Images Cleared from History!"
     elif command_name == '/clear':
         history.optimize_history()
@@ -480,7 +455,7 @@ def run_command(command: str):
             record_response_usage(response)
             output = response.output_text
             history.history = [{"role":"system","content":utils.SYSTEM_PROMPT},{"role":"user","content":"Truncate this conversation."},{"role":"assistant","content":output}]
-            utils.save_history(history.history, history.session_id)
+            utils.save_history(history.history)
             feedback= history.return_tokens()
     elif command_name == '/update':
         config.update_config()
@@ -519,30 +494,13 @@ def run_command(command: str):
         name = command_arg.strip()
         workflow = save_workflow(name=name)
         feedback= f"Saved workflow -> {workflow}"
-    elif command_name == '/sessions':
-        sessions = utils.list_sessions()
-        feedback = "\n".join(
-            f"{'* ' if item['id'] == history.session_id else '  '}{item['id']} — {item['name']}"
-            for item in sessions
-        )
-    elif command_name == '/new_session':
-        session_id = utils.create_session(command_arg.strip() or "New chat", tools.tool_set)
-        activate_session(session_id)
-        feedback = f"Created session {session_id} ({utils.get_session(session_id)['name']}). Use /sessions to list sessions."
-    elif command_name == '/resume':
-        session_id = command_arg.strip()
-        if not session_id:
-            feedback = "Usage: /resume <session-id>"
-        else:
-            activate_session(session_id)
-            feedback = f"Resumed session {session_id}."
     elif command_name == '/help':
         feedback= help_text
     elif command_name == '/del':
         history.history = [{"role":"system","content":utils.SYSTEM_PROMPT}]
         history.run_tool_turns = 0
         history.update_sys_prompt()
-        utils.save_history(history.history, history.session_id)
+        utils.save_history(history.history)
         feedback= "History Context Erased"
     elif command_name.startswith('/'):
         feedback= f"Unknown Command: {command}"
@@ -585,7 +543,7 @@ def execute_tools(tool_dict:dict, permission_callback=None):
                     "call_id": tool_dict[id]["id"],
                     "output": content,
                 })
-                utils.save_history(history.history, history.session_id)
+                utils.save_history(history.history)
                 tool_responses.append(f"[Denied:] {name}")
                 continue
         tool_status = "failed"
@@ -627,7 +585,7 @@ def execute_tools(tool_dict:dict, permission_callback=None):
             "call_id": tool_dict[id]["id"],
             "output": content,
         })
-        utils.save_history(history.history, history.session_id)
+        utils.save_history(history.history)
 
         #printing tool response...lwk, nothing important
         if type(content) == list:
@@ -837,7 +795,7 @@ def _get_content(content):
 
 def load_history_text():
     text= ""
-    for msg in history.history:
+    for msg in history.history[1:]:
         if msg.get("type") == "function_call":
             text += f"Infinity: [Executing:] {msg.get('name', '?')}({msg.get('arguments', '')})\n"
         elif msg.get("type") == "function_call_output":
@@ -872,9 +830,6 @@ help_text = ("""
 * **`/providers`** — List configured provider profiles.
 * **`/provider <name|default>`** — Switch provider/model configuration.
 * **`/del`** — Delete the current context, without saving to memory.
-* **`/sessions`** — List saved conversation sessions.
-* **`/new_session <name>`** — Start a separate named conversation.
-* **`/resume <session-id>`** — Resume a saved conversation.
 * **`/save_workflow <task>`** — Save a completed task a workflow.
 * **`/exit`** or **`/bye`** — Exit the application.
 """)
@@ -883,6 +838,10 @@ help_text = ("""
 #The CUI
 if __name__=="__main__":
     active_run_payload = None
+    previous_chat = load_history_text()
+    if previous_chat:
+        console.print(previous_chat, markup=False)
+        console.print()
     while True:
         try:
             #console.print()
@@ -898,7 +857,7 @@ if __name__=="__main__":
                 command_output = run_command(command)
                 if command_output:
                     console.print(command_output,style=warn_color)
-                    utils.save_history(history.history, history.session_id)
+                    utils.save_history(history.history)
                     payload = active_run_payload
                     active_run_payload = None
                     run_lifecycle_hooks("after_run", payload)
@@ -913,7 +872,7 @@ if __name__=="__main__":
                 msg=""
                 console.print()
 
-                utils.save_history(history.history, history.session_id)
+                utils.save_history(history.history)
 
                 console.print("[Infinity:]",style=assistant_color)
 
@@ -947,14 +906,14 @@ if __name__=="__main__":
             else:
                 history.user_turn = True
 
-            utils.save_history(history.history, history.session_id)
+            utils.save_history(history.history)
             if history.user_turn and active_run_payload:
                 payload = active_run_payload
                 active_run_payload = None
                 run_lifecycle_hooks("after_run", payload)
         except KeyboardInterrupt:
             history.user_turn = True
-            utils.save_history(history.history, history.session_id)
+            utils.save_history(history.history)
             if active_run_payload:
                 payload = active_run_payload
                 active_run_payload = None

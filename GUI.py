@@ -509,6 +509,39 @@ class StatusLine(QWidget):
         super().__init__(parent)
         self.setFixedHeight(22)
         self.text, self.color, self.busy, self._t = "Ready", QColor("#34D399"), False, 0.0
+        self.used, self.limit, self.buffer = 0, 0, 0
+
+    def set_tokens(self, used, limit, buffer):
+        if (used, limit, buffer) == (self.used, self.limit, self.buffer):
+            return
+        self.used, self.limit, self.buffer = used, limit, buffer
+        share = used / limit * 100 if limit else 0
+        self.setToolTip(f"Context: {used:,} / {limit:,} tokens ({share:.1f}%)")
+        self.update()
+
+    def _paint_tokens(self, p, f):
+        """Ring plus short count at the right edge. Returns the width taken."""
+        if not self.limit:
+            return 0
+        used = self.used
+        label = (f"{used / 1_000_000:.1f}M" if used >= 999_950 else
+                 f"{used / 1000:.1f}k" if used >= 1000 else str(used))
+        width = QFontMetrics(f).horizontalAdvance(label) + 2
+        x = self.width() - width - 4
+        p.setPen(P.dim_c)
+        p.drawText(QRectF(x, 0, width, self.height()), Qt.AlignmentFlag.AlignVCenter, label)
+        ring = QRectF(x - 20, self.height() / 2 - 6.5, 13, 13)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 55), 2.2))
+        p.drawEllipse(ring)
+        share = min(1.0, used / self.limit)
+        # red once main.py starts warning (limit minus buffer), amber from 75%
+        color = ("#FF6B81" if used >= self.limit - self.buffer else
+                 "#FBBF24" if share >= 0.75 else "#FFFFFF")
+        if used:
+            p.setPen(QPen(QColor(color), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(ring, 90 * 16, -max(8, round(share * 360)) * 16)
+        return width + 30
 
     def set_state(self, text, color, busy, t=None):
         self.text, self.color, self.busy = text, QColor(color), busy
@@ -537,9 +570,11 @@ class StatusLine(QWidget):
         f = QFont(self.font())
         f.setPointSizeF(9.2)
         p.setFont(f)
+        room = self.width() - 40 - self._paint_tokens(p, f)
         p.setPen(P.dim_c)
-        p.drawText(QRectF(32, 0, self.width() - 40, self.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text)
+        p.drawText(QRectF(32, 0, room, self.height()),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   QFontMetrics(f).elidedText(self.text, Qt.TextElideMode.ElideRight, int(room)))
 
 
 class AttachChip(QWidget):
@@ -577,6 +612,7 @@ class AttachChip(QWidget):
 
 class InputEdit(QTextEdit):
     submit = Signal()
+    steer = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -594,7 +630,10 @@ class InputEdit(QTextEdit):
 
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
-            self.submit.emit()
+            if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self.steer.emit()
+            else:
+                self.submit.emit()
             return
         super().keyPressEvent(e)
 
@@ -635,6 +674,69 @@ class InputBar(QWidget):
         p = QPainter(self)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         glass_panel(p, r, min(24.0, r.height() / 2))
+
+
+class PendingPanel(QWidget):
+    """Messages waiting on the running reply, plus the Queue and Steer buttons."""
+
+    queue_clicked = Signal()
+    steer_clicked = Signal()
+    remove_clicked = Signal(str, int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 0, 4, 0)
+        lay.setSpacing(3)
+        self.rows = QVBoxLayout()
+        self.rows.setSpacing(2)
+        lay.addLayout(self.rows)
+        self.actions = QWidget()
+        bar = QHBoxLayout(self.actions)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.addStretch(1)
+        for label, tip, signal in (
+            ("Queue", "Send after this reply finishes (Enter)", self.queue_clicked),
+            ("Steer", "Add at the next tool step (Ctrl+Enter)", self.steer_clicked),
+        ):
+            button = QPushButton(label)
+            button.setToolTip(tip)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.clicked.connect(lambda _=False, sig=signal: sig.emit())
+            bar.addWidget(button)
+        lay.addWidget(self.actions)
+        self._shown = None
+        self.hide()
+
+    def refresh(self, steering, queued, can_act):
+        items = [("steer", i, t) for i, t in enumerate(steering)] + [("queue", i, t) for i, t in enumerate(queued)]
+        if items != self._shown:
+            self._shown = items
+            while self.rows.count():
+                widget = self.rows.takeAt(0).widget()
+                widget.hide()
+                widget.deleteLater()
+            for kind, index, text in items[:3]:
+                row = QWidget()
+                line = QHBoxLayout(row)
+                line.setContentsMargins(6, 0, 0, 0)
+                name = "Steering" if kind == "steer" else "Queued"
+                label = QLabel(f"{name}: {_short(' '.join(text.split()), 44)}")
+                label.setTextFormat(Qt.TextFormat.PlainText)
+                label.setMinimumWidth(1)
+                label.setToolTip(text[:600])
+                close = QPushButton("\u2715")
+                close.setFixedSize(24, 20)
+                close.setStyleSheet("padding: 0px;")
+                close.setToolTip("Remove")
+                close.clicked.connect(lambda _=False, k=kind, i=index: self.remove_clicked.emit(k, i))
+                line.addWidget(label, 1)
+                line.addWidget(close)
+                self.rows.addWidget(row)
+            if len(items) > 3:
+                self.rows.addWidget(QLabel(f"+{len(items) - 3} more"))
+        self.actions.setVisible(can_act)
+        self.setVisible(bool(items) or can_act)
 
 
 class SettingsDialog(QDialog):
@@ -1778,6 +1880,14 @@ class ChatBoxApp(GlassWindow):
         self.status = StatusLine(self)
         chat_layout.addWidget(self.canvas, 1)
         chat_layout.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
+        self.pending = PendingPanel(self)
+        self._queued, self._steering = [], []
+        self._steer_lock = threading.Lock()
+        self._failed = False
+        self.pending.queue_clicked.connect(self._send)
+        self.pending.steer_clicked.connect(self._steer)
+        self.pending.remove_clicked.connect(self._remove_pending)
+        chat_layout.addWidget(self.pending)
         chat_layout.addWidget(self.input)
         chat_layout.addWidget(self.status)
         self.pages = (
@@ -1815,6 +1925,8 @@ class ChatBoxApp(GlassWindow):
         tb.btn_close.clicked.connect(self.close)
         self.input.send.clicked.connect(lambda: self._stop_generation() if self._busy else self._send())
         self.input.edit.submit.connect(self._send)
+        self.input.edit.steer.connect(self._steer)
+        self.input.edit.textChanged.connect(self._refresh_pending)
         self.input.voice.clicked.connect(self._toggle_voice_recording)
         self.input.attach.clicked.connect(self._pick_images)
         self.chip.removed.connect(lambda: self._start(["/remove_imgs"]))
@@ -1877,6 +1989,7 @@ class ChatBoxApp(GlassWindow):
         self._t += 0.05
         self.titlebar._t = self._t
         self.canvas._t = self._t
+        self.status.set_tokens(history.tokens, backend.config.ctx_token, backend.config.buffer_token)
         if self._busy and self._t0 is not None:
             elapsed = time.monotonic() - self._t0
             self.status.set_state(f"{self._phase} {elapsed:.1f}s", self._phase_color, True, self._t)
@@ -2284,7 +2397,7 @@ class ChatBoxApp(GlassWindow):
 
     # ---------------- history helpers ----------------
     def _reload(self):
-        self.canvas.set_messages(history_to_items(history.history))
+        self.canvas.set_messages(history_to_items(history.history[1:]))
 
     def _add_prompt_to_history(self, prompt):
         pending = getattr(backend, "msg", "")
@@ -2302,12 +2415,68 @@ class ChatBoxApp(GlassWindow):
     def _send(self):
         if self._voice_recording or self._voice_transcribing:
             return
-        if self._busy:
-            return
         prompt = self.input.edit.toPlainText().strip()
         if not prompt:
             return
         self.input.edit.clear()
+        if self._busy:
+            self._queued.append(prompt)
+            self._refresh_pending()
+            return
+        self._dispatch(prompt)
+
+    def _steer(self):
+        prompt = self.input.edit.toPlainText().strip()
+        # slash commands cannot be injected into a running reply, so they queue
+        if not self._busy or prompt.startswith("/") or not prompt:
+            self._send()
+            return
+        self.input.edit.clear()
+        with self._steer_lock:
+            self._steering.append(prompt)
+        self._refresh_pending()
+
+    def _remove_pending(self, kind, index):
+        with self._steer_lock:
+            items = self._steering if kind == "steer" else self._queued
+            if index < len(items):
+                items.pop(index)
+        self._refresh_pending()
+
+    def _refresh_pending(self):
+        with self._steer_lock:
+            steering = list(self._steering)
+        can_act = self._busy and bool(self.input.edit.toPlainText().strip())
+        self.pending.refresh(steering, list(self._queued), can_act)
+
+    def _inject_steering(self, stop_event):
+        """Worker thread: hand steering messages to the model before its next request."""
+        with self._steer_lock:
+            if stop_event.is_set():
+                return
+            texts, self._steering[:] = list(self._steering), []
+        for text in texts:
+            history.history.append({"role": "user", "content": text})
+        if texts:
+            history.run_tool_turns = 0
+            utils.save_history(history.history)
+            self.bridge.event.emit("steered", texts)
+
+    def _continue_pending(self):
+        """After a run: send what is left, or hand it back if the run was stopped."""
+        with self._steer_lock:
+            # steering that never met a tool step goes first, as a normal message
+            waiting, self._steering[:] = self._steering + self._queued, []
+        self._queued = []
+        if waiting and (self._stop_event.is_set() or self._failed):
+            typed = self.input.edit.toPlainText().strip()
+            self.input.edit.setPlainText("\n".join(waiting + ([typed] if typed else [])))
+        elif waiting:
+            self._queued = waiting[1:]
+            self._dispatch(waiting[0])
+        self._refresh_pending()
+
+    def _dispatch(self, prompt):
         if prompt.lower() in ("/exit", "/bye"):
             self.close()
             return
@@ -2318,13 +2487,13 @@ class ChatBoxApp(GlassWindow):
             return
         answer = QMessageBox.question(
             self,
-            "New chat",
-            "Start a separate chat? Your current conversation will remain saved.",
+            "Clear chat",
+            "Clear the current conversation and start fresh?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer == QMessageBox.StandardButton.Yes:
-            self._start(["/new_session New chat"], silent_command=True)
+            self._start(["/del"], silent_command=True)
 
     def _toggle_voice_recording(self):
         if self._busy or self._voice_transcribing:
@@ -2475,6 +2644,7 @@ class ChatBoxApp(GlassWindow):
             return
         self._busy = True
         self._generating = False
+        self._failed = False
         self._silent_command = silent_command
         self._stop_event = threading.Event()
         self.input.send.setEnabled(False)
@@ -2524,6 +2694,7 @@ class ChatBoxApp(GlassWindow):
                 backend.run_lifecycle_hooks("after_run", payload)
         except Exception as err:
             emit("error", str(err) or type(err).__name__)
+            emit("failed", None)
         finally:
             emit("done", None)
 
@@ -2554,7 +2725,7 @@ class ChatBoxApp(GlassWindow):
             emit("redraw", None)
 
         emit("prompt_processing", None)
-        utils.save_history(history.history, history.session_id)
+        utils.save_history(history.history)
 
         errors = 0
         while True:
@@ -2609,7 +2780,7 @@ class ChatBoxApp(GlassWindow):
                 if last and not stream_completed:
                     history.history.append({"role": "assistant", "content": last})
                 history.user_turn = True
-                utils.save_history(history.history, history.session_id)
+                utils.save_history(history.history)
                 return
 
             if not tool_dict:
@@ -2619,6 +2790,7 @@ class ChatBoxApp(GlassWindow):
                 errors += 1
                 if errors >= 3:
                     break
+                self._inject_steering(stop_event)
                 continue
             errors = 0
             names = [f"{v.get('name', '?')}({_short(v.get('arguments_str', ''))})" for v in tool_dict.values()]
@@ -2628,8 +2800,9 @@ class ChatBoxApp(GlassWindow):
                        else str(h.get("output")) for h in history.history[-60:]
                        if h.get("type") == "function_call_output"}
             emit("tools_done", [_short(outputs.get(k, ""), 70) for k in tool_dict])
+            self._inject_steering(stop_event)
 
-        utils.save_history(history.history, history.session_id)
+        utils.save_history(history.history)
 
     # ---------------- GUI-thread event handling ----------------
     def _on_event(self, name, value):
@@ -2670,6 +2843,12 @@ class ChatBoxApp(GlassWindow):
                 QMessageBox.StandardButton.No,
             )
             value["complete"](answer == QMessageBox.StandardButton.Yes)
+        elif name == "steered":
+            for text in value:
+                c.add_message("user", text)
+            self._refresh_pending()
+        elif name == "failed":
+            self._failed = True
         elif name == "generation_done":
             self._generating = False
         elif name == "reasoning":
@@ -2719,7 +2898,8 @@ class ChatBoxApp(GlassWindow):
             self.status.set_state("Ready", C_READY, False, self._t)
             self._refresh_attachments()
             self.input.edit.setFocus()
-
+            # deferred so this event finishes before the next run starts
+            QTimer.singleShot(0, self._continue_pending)
 
     def closeEvent(self, e):
         self._stop_event.set()
